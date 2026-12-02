@@ -192,20 +192,18 @@ function getEffectiveMonthConfig(site: SiteData, planningMonth: number) {
     qc: snap?.qualityControl ?? site.qualityControl,
     ts: snap?.troubleShooting ?? site.troubleShooting,
     wh: snap?.warehouse ?? site.warehouse,
+    eng: snap?.engineering ?? site.engineering,
     os: snap?.otherSupport ?? site.otherSupport,
     monthEntry,
   };
 }
 
 function resolveSupportManpower(cfg: ReturnType<typeof getEffectiveMonthConfig>) {
-  const { qc, ts, wh, os } = cfg;
+  const { qc, ts, wh, eng, os } = cfg;
 
   const qcDL =
     qc?.items && qc.items.length > 0
-      ? qc.items.reduce(
-          (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
-          0
-        )
+      ? qc.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
       : (qc?.pqcDL || 0) + (qc?.oqcStandardDL || qc?.oqcDL || 0);
 
   const qcIDL =
@@ -218,10 +216,7 @@ function resolveSupportManpower(cfg: ReturnType<typeof getEffectiveMonthConfig>)
 
   const tsDL =
     ts?.items && ts.items.length > 0
-      ? ts.items.reduce(
-          (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
-          0
-        )
+      ? ts.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
       : (ts?.dlEntry || 0);
 
   const tsIDL =
@@ -231,10 +226,7 @@ function resolveSupportManpower(cfg: ReturnType<typeof getEffectiveMonthConfig>)
 
   const whDL =
     wh?.items && wh.items.length > 0
-      ? wh.items.reduce(
-          (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
-          0
-        )
+      ? wh.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
       : (wh?.logisticsDL || 0);
 
   const whIDL =
@@ -242,12 +234,19 @@ function resolveSupportManpower(cfg: ReturnType<typeof getEffectiveMonthConfig>)
       ? wh.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
       : (wh?.adminIDL || 0);
 
+  const engDL =
+    eng?.items && eng.items.length > 0
+      ? eng.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : (eng?.dlEntry || 0);
+
+  const engIDL =
+    eng?.items && eng.items.length > 0
+      ? eng.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : (eng?.idlEntry || 0);
+
   const otherSupportDL =
     os?.items && os.items.length > 0
-      ? os.items.reduce(
-          (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
-          0
-        )
+      ? os.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
       : (os?.dl || 0);
 
   const otherIDL =
@@ -262,6 +261,8 @@ function resolveSupportManpower(cfg: ReturnType<typeof getEffectiveMonthConfig>)
     tsIDL,
     whDL,
     whIDL,
+    engDL,
+    engIDL,
     otherSupportDL,
     otherIDL,
   };
@@ -429,8 +430,11 @@ export function generateMonthlyApsPlan(
   let rackAvgActiveLineShifts = 0;
 
   let smtOnlineRaw = 0;
+  let smtLineOfflineRaw = 0;
   let pcaOnlineRaw = 0;
+  let pcaLineOfflineRaw = 0;
   let assemblyOnlineRaw = 0;
+  let assyLineOfflineRaw = 0;
 
   if (isTaoPlant) {
     // 1. SMT Lines — directly driven by APS daily SMT schedule × IE Standard DL
@@ -445,8 +449,11 @@ export function generateMonthlyApsPlan(
 
       const ieShift = ieLine ? (typeof ieLine.shift === 'number' ? ieLine.shift : 2) : 2;
       const stdDL = ieLine ? ieLine.onlineStdDL || 0 : pair.smtStdDL;
+      const ieOffShift = ieLine ? (typeof ieLine.offlineShift === 'number' ? ieLine.offlineShift : ieShift) : ieShift;
+      const stdOffDL = ieLine ? ieLine.offlineDL || 0 : 0;
 
       let sumDayDL = 0;
+      let sumDayOffDL = 0;
       let sumShifts = 0;
       let lineActiveDays = 0;
 
@@ -459,13 +466,19 @@ export function generateMonthlyApsPlan(
             sumShifts += effShifts;
             sumDayDL += stdDL * effShifts;
           }
+          const effOffShifts = Math.min(apsShifts, ieOffShift);
+          if (effOffShifts > 0 && stdOffDL > 0) {
+            sumDayOffDL += stdOffDL * effOffShifts;
+          }
         }
       }
 
       const avgDailyShifts = (sumShifts / smtPcaBase.activeDays) * smtPcaBase.mFactor;
       const avgDailyDL = (sumDayDL / smtPcaBase.activeDays) * smtPcaBase.mFactor;
+      const avgDailyOffDL = (sumDayOffDL / smtPcaBase.activeDays) * smtPcaBase.mFactor;
       smtAvgActiveLineShifts += avgDailyShifts;
       smtOnlineRaw += avgDailyDL;
+      smtLineOfflineRaw += avgDailyOffDL;
 
       lines.push({
         lineId: ieLine?.id || `aps-smt-${pair.smtLine}`,
@@ -484,10 +497,13 @@ export function generateMonthlyApsPlan(
     for (const ieLine of cfg.smtLines) {
       if (matchedSmtIds.has(ieLine.id)) continue;
       const ieShift = typeof ieLine.shift === 'number' ? ieLine.shift : 2;
+      const ieOffShift = typeof ieLine.offlineShift === 'number' ? ieLine.offlineShift : ieShift;
       const avgDailyShifts = ieShift * smtOpRate;
       const avgDailyDL = (ieLine.onlineStdDL || 0) * avgDailyShifts;
+      const avgDailyOffDL = (ieLine.offlineDL || 0) * ieOffShift * smtOpRate;
       smtAvgActiveLineShifts += avgDailyShifts;
       smtOnlineRaw += avgDailyDL;
+      smtLineOfflineRaw += avgDailyOffDL;
       lines.push({
         lineId: ieLine.id,
         lineName: ieLine.name,
@@ -518,15 +534,20 @@ export function generateMonthlyApsPlan(
       const faDL = ieLine ? ieLine.faStdDL || 0 : Math.round(pair.pcaStdDL * 0.45);
       const testDL = ieLine ? ieLine.testStdDL || 0 : Math.round(pair.pcaStdDL * 0.35);
       const packDL = ieLine ? ieLine.packingStdDL || 0 : Math.max(0, pair.pcaStdDL - faDL - testDL);
+      const lineMaxShift = Math.max(faShift, testShift, packShift);
+      const ieOffShift = ieLine
+        ? (typeof ieLine.offlineShift === 'number' ? ieLine.offlineShift : lineMaxShift)
+        : lineMaxShift;
+      const stdOffDL = ieLine ? ieLine.offlineDL || 0 : 0;
 
       let sumDayDL = 0;
+      let sumDayOffDL = 0;
       let sumShifts = 0;
       let lineActiveDays = 0;
 
       for (const dt of smtPcaBase.activeDates) {
         const apsShifts = pair.daily[dt]?.shifts || 0;
         if (apsShifts > 0) {
-          const lineMaxShift = Math.max(faShift, testShift, packShift);
           const effShifts = Math.min(apsShifts, lineMaxShift);
           if (effShifts > 0) {
             lineActiveDays++;
@@ -536,13 +557,19 @@ export function generateMonthlyApsPlan(
               testDL * Math.min(apsShifts, testShift) +
               packDL * Math.min(apsShifts, packShift);
           }
+          const effOffShifts = Math.min(apsShifts, ieOffShift);
+          if (effOffShifts > 0 && stdOffDL > 0) {
+            sumDayOffDL += stdOffDL * effOffShifts;
+          }
         }
       }
 
       const avgDailyShifts = (sumShifts / smtPcaBase.activeDays) * smtPcaBase.mFactor;
       const avgDailyDL = (sumDayDL / smtPcaBase.activeDays) * smtPcaBase.mFactor;
+      const avgDailyOffDL = (sumDayOffDL / smtPcaBase.activeDays) * smtPcaBase.mFactor;
       pcaAvgActiveLineShifts += avgDailyShifts;
       pcaOnlineRaw += avgDailyDL;
+      pcaLineOfflineRaw += avgDailyOffDL;
 
       const effStdPerShift = avgDailyShifts > 0 ? avgDailyDL / avgDailyShifts : faDL + testDL + packDL;
 
@@ -564,13 +591,17 @@ export function generateMonthlyApsPlan(
       const faSh = (ieLine.faShift ?? 2) * smtOpRate;
       const testSh = (ieLine.testShift ?? 2) * smtOpRate;
       const packSh = (ieLine.packingShift ?? 2) * smtOpRate;
+      const lineMaxShift = Math.max(ieLine.faShift ?? 2, ieLine.testShift ?? 2, ieLine.packingShift ?? 2);
+      const ieOffShift = typeof ieLine.offlineShift === 'number' ? ieLine.offlineShift : lineMaxShift;
       const avgDailyDL =
         (ieLine.faStdDL || 0) * faSh +
         (ieLine.testStdDL || 0) * testSh +
         (ieLine.packingStdDL || 0) * packSh;
+      const avgDailyOffDL = (ieLine.offlineDL || 0) * ieOffShift * smtOpRate;
       const avgShifts = Math.max(faSh, testSh, packSh);
       pcaAvgActiveLineShifts += avgShifts;
       pcaOnlineRaw += avgDailyDL;
+      pcaLineOfflineRaw += avgDailyOffDL;
       lines.push({
         lineId: ieLine.id,
         lineName: ieLine.name,
@@ -602,7 +633,17 @@ export function generateMonthlyApsPlan(
         else cpuIeCapacityShifts += 2;
       }
 
+      const ieAssySh = ieLine ? (typeof ieLine.assyShift === 'number' ? ieLine.assyShift : 2) : 2;
+      const ieTestSh = ieLine ? (typeof ieLine.testShift === 'number' ? ieLine.testShift : 2) : 2;
+      const iePackSh = ieLine ? (typeof ieLine.packShift === 'number' ? ieLine.packShift : 1) : 1;
+      const ieMaxSh = Math.max(ieAssySh, ieTestSh, iePackSh);
+      const ieOffShift = ieLine
+        ? (typeof ieLine.offlineShift === 'number' ? ieLine.offlineShift : ieMaxSh)
+        : ieMaxSh;
+      const stdOffDL = ieLine ? ieLine.offlineDL || 0 : 0;
+
       let sumDayDL = 0;
+      let sumDayOffDL = 0;
       let sumShifts = 0;
       let lineActiveDays = 0;
 
@@ -611,18 +652,18 @@ export function generateMonthlyApsPlan(
         const apsShifts = d?.shiftsActive || (d?.totalQty > 0 ? 1 : 0);
         if (apsShifts > 0) {
           if (ieLine) {
-            const assySh = typeof ieLine.assyShift === 'number' ? ieLine.assyShift : 2;
-            const testSh = typeof ieLine.testShift === 'number' ? ieLine.testShift : 2;
-            const packSh = typeof ieLine.packShift === 'number' ? ieLine.packShift : 1;
-            const lineMaxSh = Math.max(assySh, testSh, packSh);
-            const effShifts = Math.min(apsShifts, lineMaxSh);
+            const effShifts = Math.min(apsShifts, ieMaxSh);
             if (effShifts > 0) {
               lineActiveDays++;
               sumShifts += effShifts;
               sumDayDL +=
-                (ieLine.assyDL || 0) * Math.min(apsShifts, assySh) +
-                (ieLine.testDL || 0) * Math.min(apsShifts, testSh) +
-                (ieLine.packDL || 0) * Math.min(apsShifts, packSh);
+                (ieLine.assyDL || 0) * Math.min(apsShifts, ieAssySh) +
+                (ieLine.testDL || 0) * Math.min(apsShifts, ieTestSh) +
+                (ieLine.packDL || 0) * Math.min(apsShifts, iePackSh);
+            }
+            const effOffShifts = Math.min(apsShifts, ieOffShift);
+            if (effOffShifts > 0 && stdOffDL > 0) {
+              sumDayOffDL += stdOffDL * effOffShifts;
             }
           } else {
             lineActiveDays++;
@@ -634,9 +675,11 @@ export function generateMonthlyApsPlan(
 
       const avgDailyShifts = (sumShifts / assyBase.activeDays) * assyBase.scale;
       const avgDailyDL = (sumDayDL / assyBase.activeDays) * assyBase.scale;
+      const avgDailyOffDL = (sumDayOffDL / assyBase.activeDays) * assyBase.scale;
       if (isRack) rackAvgActiveLineShifts += avgDailyShifts;
       else cpuAvgActiveLineShifts += avgDailyShifts;
       assemblyOnlineRaw += avgDailyDL;
+      assyLineOfflineRaw += avgDailyOffDL;
 
       const fallbackStd = ieLine
         ? (ieLine.assyDL || 0) + (ieLine.testDL || 0) + (ieLine.packDL || 0)
@@ -677,10 +720,13 @@ export function generateMonthlyApsPlan(
     // Non-TAO individual plants: apply APS schedule shift operation rates to each plant's IE lines & stations
     for (const line of cfg.smtLines) {
       const ieShift = typeof line.shift === 'number' ? line.shift : 2;
+      const ieOffShift = typeof line.offlineShift === 'number' ? line.offlineShift : ieShift;
       const avgShifts = ieShift * smtOpRate;
       const avgDL = (line.onlineStdDL || 0) * avgShifts;
+      const avgOffDL = (line.offlineDL || 0) * ieOffShift * smtOpRate;
       smtAvgActiveLineShifts += avgShifts;
       smtOnlineRaw += avgDL;
+      smtLineOfflineRaw += avgOffDL;
       lines.push({
         lineId: line.id,
         lineName: line.name,
@@ -698,14 +744,18 @@ export function generateMonthlyApsPlan(
       const faShift = typeof line.faShift === 'number' ? line.faShift : (typeof line.shift === 'number' ? line.shift : 2);
       const testShift = typeof line.testShift === 'number' ? line.testShift : (typeof line.shift === 'number' ? line.shift : 2);
       const packShift = typeof line.packingShift === 'number' ? line.packingShift : (typeof line.shift === 'number' ? line.shift : 2);
+      const lineMaxShift = Math.max(faShift, testShift, packShift);
+      const ieOffShift = typeof line.offlineShift === 'number' ? line.offlineShift : lineMaxShift;
 
       const avgDL =
         (line.faStdDL || 0) * faShift * smtOpRate +
         (line.testStdDL || 0) * testShift * smtOpRate +
         (line.packingStdDL || 0) * packShift * smtOpRate;
-      const avgShifts = Math.max(faShift, testShift, packShift) * smtOpRate;
+      const avgOffDL = (line.offlineDL || 0) * ieOffShift * smtOpRate;
+      const avgShifts = lineMaxShift * smtOpRate;
       pcaAvgActiveLineShifts += avgShifts;
       pcaOnlineRaw += avgDL;
+      pcaLineOfflineRaw += avgOffDL;
 
       const stdSum = (line.faStdDL || 0) + (line.testStdDL || 0) + (line.packingStdDL || 0);
       lines.push({
@@ -725,14 +775,18 @@ export function generateMonthlyApsPlan(
       const assyShift = typeof line.assyShift === 'number' ? line.assyShift : (typeof line.shift === 'number' ? line.shift : 2);
       const testShift = typeof line.testShift === 'number' ? line.testShift : (typeof line.shift === 'number' ? line.shift : 2);
       const packShift = typeof line.packShift === 'number' ? line.packShift : (typeof line.shift === 'number' ? line.shift : 1);
+      const lineMaxShift = Math.max(assyShift, testShift, packShift);
+      const ieOffShift = typeof line.offlineShift === 'number' ? line.offlineShift : lineMaxShift;
 
       const avgDL =
         (line.assyDL || 0) * assyShift * cpuOpRate +
         (line.testDL || 0) * testShift * cpuOpRate +
         (line.packDL || 0) * packShift * cpuOpRate;
+      const avgOffDL = (line.offlineDL || 0) * ieOffShift * cpuOpRate;
       const avgShifts = assyShift * cpuOpRate;
       cpuAvgActiveLineShifts += avgShifts;
       assemblyOnlineRaw += avgDL;
+      assyLineOfflineRaw += avgOffDL;
 
       lines.push({
         lineId: line.id,
@@ -750,14 +804,18 @@ export function generateMonthlyApsPlan(
       const assyShift = typeof line.assyShift === 'number' ? line.assyShift : (typeof line.shift === 'number' ? line.shift : 2);
       const testShift = typeof line.testShift === 'number' ? line.testShift : (typeof line.shift === 'number' ? line.shift : 2);
       const packShift = typeof line.packShift === 'number' ? line.packShift : (typeof line.shift === 'number' ? line.shift : 1);
+      const lineMaxShift = Math.max(assyShift, testShift, packShift);
+      const ieOffShift = typeof line.offlineShift === 'number' ? line.offlineShift : lineMaxShift;
 
       const avgDL =
         (line.assyDL || 0) * assyShift * rackOpRate +
         (line.testDL || 0) * testShift * rackOpRate +
         (line.packDL || 0) * packShift * rackOpRate;
+      const avgOffDL = (line.offlineDL || 0) * ieOffShift * rackOpRate;
       const avgShifts = assyShift * rackOpRate;
       rackAvgActiveLineShifts += avgShifts;
       assemblyOnlineRaw += avgDL;
+      assyLineOfflineRaw += avgOffDL;
 
       lines.push({
         lineId: line.id,
@@ -777,21 +835,22 @@ export function generateMonthlyApsPlan(
   const assemblyOnlineDL = Math.round(assemblyOnlineRaw);
   const totalOnlineDL = smtOnlineDL + pcaOnlineDL + assemblyOnlineDL;
 
-  // 4. Manufacturing Offline DL:
-  //    (Offline DL / Offline Shift) = Avg Offline DL per shift
-  //    Scheduled Offline DL = Avg Offline DL per shift × Scheduled Daily Avg Active Floor Shifts
+  // 4. Manufacturing Offline & Common DL:
+  //    (Common DL / Common Shift) = Avg Common DL per shift
+  //    Scheduled Common DL = Avg Common DL per shift × Scheduled Daily Avg Active Floor Shifts
+  //    Plus scheduled per-line Offline DL
   const smtOfflinePerShift = cfg.smtOfflineShift > 0 ? cfg.smtOfflineDL / cfg.smtOfflineShift : 0;
   const pcaOfflinePerShift = cfg.pcaOfflineShift > 0 ? cfg.pcaOfflineDL / cfg.pcaOfflineShift : 0;
   const assyOfflinePerShift = cfg.assemblyOfflineShift > 0 ? cfg.assemblyOfflineDL / cfg.assemblyOfflineShift : 0;
 
   const smtScheduledOfflineDL = Math.round(
-    (cfg.smtOfflineShift > 0 ? smtOfflinePerShift * smtPcaBase.avgFloorShifts : 0)
+    smtLineOfflineRaw + (cfg.smtOfflineShift > 0 ? smtOfflinePerShift * smtPcaBase.avgFloorShifts : 0)
   );
   const pcaScheduledOfflineDL = Math.round(
-    (cfg.pcaOfflineShift > 0 ? pcaOfflinePerShift * smtPcaBase.avgFloorShifts : 0)
+    pcaLineOfflineRaw + (cfg.pcaOfflineShift > 0 ? pcaOfflinePerShift * smtPcaBase.avgFloorShifts : 0)
   );
   const assyScheduledOfflineDL = Math.round(
-    (cfg.assemblyOfflineShift > 0 ? assyOfflinePerShift * assyBase.avgFloorShifts : 0)
+    assyLineOfflineRaw + (cfg.assemblyOfflineShift > 0 ? assyOfflinePerShift * assyBase.avgFloorShifts : 0)
   );
 
   const totalOfflineDL = smtScheduledOfflineDL + pcaScheduledOfflineDL + assyScheduledOfflineDL;
@@ -799,14 +858,40 @@ export function generateMonthlyApsPlan(
   // 5. Quality & Support Departments DL & IDL
   const support = resolveSupportManpower(cfg);
   const totalSupportDL =
-    support.qcDL + support.tsDL + support.whDL + support.otherSupportDL;
+    support.qcDL + support.tsDL + support.whDL + support.engDL + support.otherSupportDL;
 
   const totalApsDemandDL = totalOnlineDL + totalOfflineDL + totalSupportDL;
 
-  // 6. Manufacturing & Support IDL
-  const mfgIDL = cfg.smtIdl + cfg.pcaIdl + cfg.assemblyIdl;
+  // 6. Manufacturing & Support IDL (Common IDL + per-line SMT/PCA/System Assembly IDL)
+  const smtLineIdlRaw = (cfg.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const pcaLineIdlRaw = (cfg.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const calcAssyLineIdl = (assyLines: typeof cfg.cpuAssemblyLines) =>
+    (assyLines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const assyLineIdlRaw =
+    calcAssyLineIdl(cfg.cpuAssemblyLines) + calcAssyLineIdl(cfg.rackAssemblyLines);
+  const mfgIDL = Math.round(
+    cfg.smtIdl + smtLineIdlRaw + cfg.pcaIdl + pcaLineIdlRaw + cfg.assemblyIdl + assyLineIdlRaw
+  );
   const supportIDL =
-    support.qcIDL + support.tsIDL + support.whIDL + support.otherIDL;
+    support.qcIDL + support.tsIDL + support.whIDL + support.engIDL + support.otherIDL;
   const fixedIDL = mfgIDL + supportIDL;
   const totalDemandHeadcount = totalApsDemandDL + fixedIDL;
 
@@ -835,6 +920,7 @@ export function generateMonthlyApsPlan(
     qcDL: support.qcDL,
     tsDL: support.tsDL,
     whDL: support.whDL,
+    engDL: support.engDL,
     otherSupportDL: support.otherSupportDL,
     scheduleStats: {
       smtActiveDays: smtPcaBase.activeDays,
@@ -887,8 +973,9 @@ export function generateOverallApsPlan(
   const qcDL = plantPlans.reduce((sum, p) => sum + (p.plan.qcDL || 0), 0);
   const tsDL = plantPlans.reduce((sum, p) => sum + (p.plan.tsDL || 0), 0);
   const whDL = plantPlans.reduce((sum, p) => sum + (p.plan.whDL || 0), 0);
+  const engDL = plantPlans.reduce((sum, p) => sum + (p.plan.engDL || 0), 0);
   const otherSupportDL = plantPlans.reduce((sum, p) => sum + (p.plan.otherSupportDL || 0), 0);
-  const totalSupportDL = qcDL + tsDL + whDL + otherSupportDL;
+  const totalSupportDL = qcDL + tsDL + whDL + engDL + otherSupportDL;
 
   const totalApsDemandDL = totalOnlineDL + totalOfflineDL + totalSupportDL;
   const mfgIDL = plantPlans.reduce((sum, p) => sum + p.plan.mfgIDL, 0);
@@ -940,6 +1027,7 @@ export function generateOverallApsPlan(
     qcDL,
     tsDL,
     whDL,
+    engDL,
     otherSupportDL,
     scheduleStats: {
       smtActiveDays: firstStats?.smtActiveDays || 22,

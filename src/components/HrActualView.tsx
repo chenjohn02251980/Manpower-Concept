@@ -1,10 +1,13 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { SiteData, TimePeriod } from '../types';
 import {
   querySiteHrManpower,
   getMonthlyBudgetManpower,
 } from '../utils/apsSchedule';
-import { getBaseMonthlyBudgetManpower } from '../utils/hrDatabase';
+import {
+  getBaseMonthlyBudgetManpower,
+  HR_DEPARTMENT_CATALOG,
+} from '../utils/hrDatabase';
 import {
   ResponsiveContainer,
   BarChart,
@@ -34,7 +37,34 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
 }) => {
   const [selectedDeptCodeFilter, setSelectedDeptCodeFilter] = useState<string[]>([]);
   const [deptSearchQuery, setDeptSearchQuery] = useState<string>('');
+  const [showDeptDropdown, setShowDeptDropdown] = useState<boolean>(false);
   const [showRawDbRecords, setShowRawDbRecords] = useState<boolean>(true);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setShowDeptDropdown(false);
+      }
+    };
+    if (showDeptDropdown) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showDeptDropdown]);
+
+  const deptCatalogLookup = useMemo(() => {
+    const map = new Map<string, { department: string; label: string }>();
+    for (const entry of HR_DEPARTMENT_CATALOG) {
+      map.set(entry.deptCode.toUpperCase(), {
+        department: entry.department,
+        label: entry.label,
+      });
+    }
+    return map;
+  }, []);
 
   // Full plant query (using site's assigned Department Codes from IE Standard)
   const baseHrQuery = useMemo(
@@ -97,6 +127,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
         (costCenterData.find((r) => r.processType === 'Quality')?.w1DL || 0) +
         (costCenterData.find((r) => r.processType === 'Troubleshooting')?.w1DL || 0) +
         (costCenterData.find((r) => r.processType === 'Warehouse')?.w1DL || 0) +
+        (costCenterData.find((r) => r.processType === 'Engineering')?.w1DL || 0) +
         (costCenterData.find((r) => r.processType === 'Other Support')?.w1DL || 0),
       total: costCenterData.reduce((sum, r) => sum + r.w1DL, 0),
     },
@@ -109,6 +140,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
         (costCenterData.find((r) => r.processType === 'Quality')?.w2DL || 0) +
         (costCenterData.find((r) => r.processType === 'Troubleshooting')?.w2DL || 0) +
         (costCenterData.find((r) => r.processType === 'Warehouse')?.w2DL || 0) +
+        (costCenterData.find((r) => r.processType === 'Engineering')?.w2DL || 0) +
         (costCenterData.find((r) => r.processType === 'Other Support')?.w2DL || 0),
       total: costCenterData.reduce((sum, r) => sum + r.w2DL, 0),
     },
@@ -121,6 +153,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
         (costCenterData.find((r) => r.processType === 'Quality')?.w3DL || 0) +
         (costCenterData.find((r) => r.processType === 'Troubleshooting')?.w3DL || 0) +
         (costCenterData.find((r) => r.processType === 'Warehouse')?.w3DL || 0) +
+        (costCenterData.find((r) => r.processType === 'Engineering')?.w3DL || 0) +
         (costCenterData.find((r) => r.processType === 'Other Support')?.w3DL || 0),
       total: totalW3DL,
     },
@@ -133,6 +166,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
         (costCenterData.find((r) => r.processType === 'Quality')?.w4DL || 0) +
         (costCenterData.find((r) => r.processType === 'Troubleshooting')?.w4DL || 0) +
         (costCenterData.find((r) => r.processType === 'Warehouse')?.w4DL || 0) +
+        (costCenterData.find((r) => r.processType === 'Engineering')?.w4DL || 0) +
         (costCenterData.find((r) => r.processType === 'Other Support')?.w4DL || 0),
       total: costCenterData.reduce((sum, r) => sum + r.w4DL, 0),
     },
@@ -145,6 +179,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
         (costCenterData.find((r) => r.processType === 'Quality')?.monthEndDL || 0) +
         (costCenterData.find((r) => r.processType === 'Troubleshooting')?.monthEndDL || 0) +
         (costCenterData.find((r) => r.processType === 'Warehouse')?.monthEndDL || 0) +
+        (costCenterData.find((r) => r.processType === 'Engineering')?.monthEndDL || 0) +
         (costCenterData.find((r) => r.processType === 'Other Support')?.monthEndDL || 0),
       total: totalMonthEndDL,
     },
@@ -154,75 +189,208 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
   void getMonthlyBudgetManpower;
 
   const isFilterActive = selectedDeptCodeFilter.length > 0 || deptSearchQuery.trim().length > 0;
+  const assignedDeptCodes = baseHrQuery.totals.activeDeptCodes;
+  const filteredDropdownCodes = useMemo(() => {
+    const q = deptSearchQuery.trim().toUpperCase();
+    if (!q) return assignedDeptCodes;
+    return assignedDeptCodes.filter((code) => {
+      const meta = deptCatalogLookup.get(code.toUpperCase());
+      return (
+        code.toUpperCase().includes(q) ||
+        (meta?.department.toUpperCase().includes(q) ?? false) ||
+        (meta?.label.toUpperCase().includes(q) ?? false)
+      );
+    });
+  }, [assignedDeptCodes, deptSearchQuery, deptCatalogLookup]);
+
+  const dropdownSummaryLabel =
+    selectedDeptCodeFilter.length === 0
+      ? `All Assigned (${assignedDeptCodes.length})`
+      : selectedDeptCodeFilter.length === 1
+      ? selectedDeptCodeFilter[0]
+      : `${selectedDeptCodeFilter.length} Dept Codes Selected`;
 
   return (
     <div className="space-y-6 pb-8 select-none">
-      {/* HR System Integration Status Banner */}
-      <div className="bg-gradient-to-r from-[#1e1b24] via-[#1a1c24] to-[#141d24] border border-[#a78bfa]/40 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-lg">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[#a78bfa]/15 border border-[#a78bfa]/30 flex items-center justify-center text-[#a78bfa] shrink-0">
-            <span className="material-symbols-outlined text-xl">hub</span>
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-['JetBrains_Mono'] font-bold text-[#a78bfa] uppercase tracking-wider">
-                HR Master Database Synced · Department Code Filter
-              </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-['JetBrains_Mono'] font-bold bg-[#4edea3]/15 text-[#4edea3] border border-[#4edea3]/30 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse"></span>
-                {hrQuery.totals.activeDeptCodes.length} DEPT CODES MATCHED
-              </span>
+      {/* HR System Integration Status Banner + Integrated Department Code Dropdown Filter */}
+      <div className="bg-gradient-to-r from-[#1e1b24] via-[#1a1c24] to-[#141d24] border border-[#a78bfa]/40 rounded-xl p-4 space-y-3.5 shadow-lg">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#a78bfa]/15 border border-[#a78bfa]/30 flex items-center justify-center text-[#a78bfa] shrink-0">
+              <span className="material-symbols-outlined text-xl">hub</span>
             </div>
-            <p className="text-xs text-[#d7c3b2]/80 mt-0.5 font-['Inter']">
-              Querying HR Database by <strong className="text-[#a78bfa]">Department Code</strong> for{' '}
-              <strong>{selectedYear} Month {selectedMonth}</strong>: Budget ({yearlyBudget.toLocaleString()} HC: DL {yearlyBudgetDL} / IDL {yearlyBudgetIDL}) &amp; Paid Manpower ({totalMonthEndHC.toLocaleString()} HC: DL {totalMonthEndDL} / IDL {totalMonthEndIDL}) for <strong className="text-white">{site.name}</strong>.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0 text-xs font-['JetBrains_Mono']">
-          <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
-            <span className="text-[10px] text-[#d7c3b2]/60 block">M{selectedMonth} Budget (Filtered)</span>
-            <span className="text-sm font-bold text-[#a78bfa]">{yearlyBudget.toLocaleString()} HC</span>
-          </div>
-          <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
-            <span className="text-[10px] text-[#d7c3b2]/60 block">M{selectedMonth} Paid (Filtered)</span>
-            <span className="text-sm font-bold text-[#5de6ff]">{totalMonthEndHC.toLocaleString()} HC</span>
-          </div>
-          <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
-            <span className="text-[10px] text-[#d7c3b2]/60 block">Budget Hit Rate</span>
-            <span className="text-sm font-bold text-[#ffb86b]">{budgetHitRate}%</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Department Code Filter Controls */}
-      <div className="bg-[#1C1D22] border border-[#a78bfa]/35 rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[#a78bfa] text-lg">filter_alt</span>
             <div>
-              <h4 className="font-['Inter'] text-sm font-semibold text-[#e5e1e6]">
-                HR Database Department Code Filter (Budget &amp; Paid Manpower)
-              </h4>
-              <p className="text-[11px] text-[#d7c3b2]/70 font-['Inter']">
-                HR Actual automatically filters Budget &amp; Paid Manpower records from the HR database using each department&apos;s Department Code(s). Click any code below to isolate specific records.
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-['JetBrains_Mono'] font-bold text-[#a78bfa] uppercase tracking-wider">
+                  HR Master Database Synced · Department Code Filter
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-['JetBrains_Mono'] font-bold bg-[#4edea3]/15 text-[#4edea3] border border-[#4edea3]/30 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#4edea3] animate-pulse"></span>
+                  {hrQuery.totals.activeDeptCodes.length} DEPT CODES MATCHED
+                </span>
+              </div>
+              <p className="text-xs text-[#d7c3b2]/80 mt-0.5 font-['Inter']">
+                Querying HR Database by <strong className="text-[#a78bfa]">Department Code</strong> for{' '}
+                <strong>{selectedYear} Month {selectedMonth}</strong>: Budget ({yearlyBudget.toLocaleString()} HC: DL {yearlyBudgetDL} / IDL {yearlyBudgetIDL}) &amp; Paid Manpower ({totalMonthEndHC.toLocaleString()} HC: DL {totalMonthEndDL} / IDL {totalMonthEndIDL}) for <strong className="text-white">{site.name}</strong>.
               </p>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <span className="material-symbols-outlined text-sm text-[#d7c3b2]/50 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
-                search
-              </span>
-              <input
-                type="text"
-                value={deptSearchQuery}
-                onChange={(e) => setDeptSearchQuery(e.target.value)}
-                placeholder="Search Dept Code..."
-                className="pl-8 pr-3 py-1.5 bg-[#131316] border border-[#524437]/60 focus:border-[#a78bfa] rounded-md text-xs font-['JetBrains_Mono'] text-[#e5e1e6] placeholder:text-[#d7c3b2]/40 focus:outline-none w-44"
-              />
+          <div className="flex items-center gap-2 shrink-0 text-xs font-['JetBrains_Mono']">
+            <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
+              <span className="text-[10px] text-[#d7c3b2]/60 block">M{selectedMonth} Budget (Filtered)</span>
+              <span className="text-sm font-bold text-[#a78bfa]">{yearlyBudget.toLocaleString()} HC</span>
             </div>
+            <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
+              <span className="text-[10px] text-[#d7c3b2]/60 block">M{selectedMonth} Paid (Filtered)</span>
+              <span className="text-sm font-bold text-[#5de6ff]">{totalMonthEndHC.toLocaleString()} HC</span>
+            </div>
+            <div className="px-3 py-1.5 rounded bg-[#131316] border border-[#524437]/50 text-right">
+              <span className="text-[10px] text-[#d7c3b2]/60 block">Budget Hit Rate</span>
+              <span className="text-sm font-bold text-[#ffb86b]">{budgetHitRate}%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Integrated Department Code Dropdown Filter Bar */}
+        <div className="pt-3 border-t border-[#524437]/40 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-['Inter'] font-semibold text-[#e5e1e6]">
+              <span className="material-symbols-outlined text-[#a78bfa] text-base">filter_alt</span>
+              <span>Department Code:</span>
+            </div>
+
+            {/* Department Code Dropdown Menu */}
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => setShowDeptDropdown((prev) => !prev)}
+                className={`flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-lg border text-xs font-['JetBrains_Mono'] font-bold transition-all cursor-pointer min-w-[230px] ${
+                  isFilterActive
+                    ? 'bg-[#5de6ff]/15 border-[#5de6ff]/60 text-[#5de6ff]'
+                    : 'bg-[#131316] border-[#a78bfa]/40 hover:border-[#a78bfa] text-[#e5e1e6]'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span className="material-symbols-outlined text-sm text-[#a78bfa]">domain</span>
+                  <span className="truncate">{dropdownSummaryLabel}</span>
+                </span>
+                <span
+                  className={`material-symbols-outlined text-base text-[#d7c3b2]/70 transition-transform duration-150 ${
+                    showDeptDropdown ? 'rotate-180' : ''
+                  }`}
+                >
+                  expand_more
+                </span>
+              </button>
+
+              {showDeptDropdown && (
+                <div className="absolute left-0 mt-1.5 w-80 sm:w-96 bg-[#131316] border border-[#a78bfa]/50 rounded-xl shadow-2xl z-40 overflow-hidden">
+                  {/* Search inside dropdown */}
+                  <div className="p-2.5 border-b border-[#524437]/40 bg-[#1C1D22]">
+                    <div className="relative">
+                      <span className="material-symbols-outlined text-sm text-[#d7c3b2]/50 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                        search
+                      </span>
+                      <input
+                        type="text"
+                        value={deptSearchQuery}
+                        onChange={(e) => setDeptSearchQuery(e.target.value)}
+                        placeholder="Search Dept Code or Function..."
+                        className="w-full pl-8 pr-3 py-1.5 bg-[#131316] border border-[#524437]/60 focus:border-[#a78bfa] rounded-md text-xs font-['JetBrains_Mono'] text-[#e5e1e6] placeholder:text-[#d7c3b2]/40 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* All Assigned Option */}
+                  <div className="p-1.5 border-b border-[#524437]/30 bg-[#17171b]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDeptCodeFilter([]);
+                        setDeptSearchQuery('');
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-['JetBrains_Mono'] font-bold transition-colors cursor-pointer ${
+                        selectedDeptCodeFilter.length === 0 && !deptSearchQuery.trim()
+                          ? 'bg-[#a78bfa]/20 text-[#a78bfa] border border-[#a78bfa]/40'
+                          : 'text-[#d7c3b2]/80 hover:bg-[#201f23] border border-transparent'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-sm">
+                          {selectedDeptCodeFilter.length === 0 ? 'check_box' : 'check_box_outline_blank'}
+                        </span>
+                        <span>ALL ASSIGNED ({assignedDeptCodes.length})</span>
+                      </span>
+                      <span className="text-[10px] text-[#d7c3b2]/60 font-normal">Show All</span>
+                    </button>
+                  </div>
+
+                  {/* Department Code Options */}
+                  <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5 custom-scrollbar">
+                    {filteredDropdownCodes.length === 0 ? (
+                      <div className="py-4 text-center text-xs text-[#d7c3b2]/50 font-['JetBrains_Mono'] italic">
+                        No matching Department Code
+                      </div>
+                    ) : (
+                      filteredDropdownCodes.map((code) => {
+                        const isSelected = selectedDeptCodeFilter.includes(code);
+                        const meta = deptCatalogLookup.get(code.toUpperCase());
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => toggleFilterCode(code)}
+                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#5de6ff]/15 text-[#5de6ff] border border-[#5de6ff]/40'
+                                : 'text-[#e5e1e6] hover:bg-[#201f23] border border-transparent'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`material-symbols-outlined text-sm shrink-0 ${
+                                  isSelected ? 'text-[#5de6ff]' : 'text-[#d7c3b2]/50'
+                                }`}
+                              >
+                                {isSelected ? 'check_box' : 'check_box_outline_blank'}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-['JetBrains_Mono'] font-bold truncate">
+                                  {code}
+                                </div>
+                                {meta && (
+                                  <div className="text-[10px] font-['Inter'] text-[#d7c3b2]/65 truncate">
+                                    {meta.department} · {meta.label}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Active Selected Code Chips */}
+            {selectedDeptCodeFilter.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedDeptCodeFilter.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => toggleFilterCode(code)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#5de6ff]/15 border border-[#5de6ff]/40 text-[11px] font-['JetBrains_Mono'] font-bold text-[#5de6ff] hover:bg-[#5de6ff]/25 cursor-pointer transition-colors"
+                    title={`Remove ${code} filter`}
+                  >
+                    <span>{code}</span>
+                    <span className="material-symbols-outlined text-xs">close</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {isFilterActive && (
               <button
@@ -236,7 +404,12 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
                 Reset Filter
               </button>
             )}
+          </div>
 
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="hidden xl:inline text-[11px] text-[#d7c3b2]/65 font-['Inter']">
+              Filters Budget &amp; Paid Manpower records from HR DB
+            </span>
             <button
               type="button"
               onClick={onNavigateToForecast}
@@ -247,37 +420,6 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
               <span>Edit Dept Codes</span>
             </button>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <button
-            type="button"
-            onClick={() => setSelectedDeptCodeFilter([])}
-            className={`px-2.5 py-1 rounded text-[11px] font-['JetBrains_Mono'] font-bold border transition-all cursor-pointer ${
-              selectedDeptCodeFilter.length === 0
-                ? 'bg-[#a78bfa]/20 text-[#a78bfa] border-[#a78bfa]'
-                : 'bg-[#131316] text-[#d7c3b2]/70 border-[#524437]/50 hover:border-[#a78bfa]/50'
-            }`}
-          >
-            ALL ASSIGNED ({baseHrQuery.totals.activeDeptCodes.length})
-          </button>
-          {baseHrQuery.totals.activeDeptCodes.map((code) => {
-            const isSelected = selectedDeptCodeFilter.includes(code);
-            return (
-              <button
-                key={code}
-                type="button"
-                onClick={() => toggleFilterCode(code)}
-                className={`px-2.5 py-1 rounded text-[11px] font-['JetBrains_Mono'] font-bold border transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#5de6ff]/20 text-[#5de6ff] border-[#5de6ff]'
-                    : 'bg-[#131316] text-[#a78bfa]/90 border-[#a78bfa]/30 hover:border-[#a78bfa]'
-                }`}
-              >
-                {code}
-              </button>
-            );
-          })}
         </div>
       </div>
 
@@ -648,7 +790,7 @@ export const HrActualView: React.FC<HrActualViewProps> = ({
               <Bar dataKey="SMT" name="SMT Process" fill="#ffb86b" stackId="a" />
               <Bar dataKey="PCA" name="PCA Process" fill="#cd8939" stackId="a" />
               <Bar dataKey="Assembly" name="System Assembly" fill="#5de6ff" stackId="a" />
-              <Bar dataKey="Support" name="QA / TS / WH / Other Support" fill="#a78bfa" stackId="a" />
+              <Bar dataKey="Support" name="QA / TS / WH / ENG / Other Support" fill="#a78bfa" stackId="a" />
             </BarChart>
           </ResponsiveContainer>
         </div>

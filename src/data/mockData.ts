@@ -128,6 +128,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 62,
       adminIDL: 14,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 28,
@@ -188,6 +193,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 50,
       adminIDL: 12,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 22,
@@ -244,6 +254,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       costCenter: 'DEPT-WH-7401',
       logisticsDL: 45,
       adminIDL: 10,
+    },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
     },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
@@ -305,6 +320,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 65,
       adminIDL: 15,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 26,
@@ -365,6 +385,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 80,
       adminIDL: 18,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 35,
@@ -373,8 +398,8 @@ export const INITIAL_SITES: Record<string, SiteData> = {
   },
   ime2_bu2: {
     id: 'ime2_bu2',
-    name: 'IME2 BU2',
-    code: 'IME2-BU2',
+    name: 'IMX2',
+    code: 'IMX2',
     targetDemandDL: 1650,
     actualHrDL: 1540,
     actualHrIDL: 68,
@@ -391,20 +416,20 @@ export const INITIAL_SITES: Record<string, SiteData> = {
     pcaCostCenter: 'DEPT-PCA-7105',
     assemblyCostCenter: 'DEPT-SYS-7110',
     smtLines: [
-      { id: 'ime2b2-smt-1', name: 'BU2-SMT-01', shift: 2, category: 'MB', onlineStdDL: 16 },
-      { id: 'ime2b2-smt-2', name: 'BU2-SMT-02', shift: 2, category: 'MB', onlineStdDL: 16 },
-      { id: 'ime2b2-smt-3', name: 'BU2-SMT-03', shift: 2, category: 'SC', onlineStdDL: 12 },
+      { id: 'ime2b2-smt-1', name: 'IMX2-SMT-01', shift: 2, category: 'MB', onlineStdDL: 16 },
+      { id: 'ime2b2-smt-2', name: 'IMX2-SMT-02', shift: 2, category: 'MB', onlineStdDL: 16 },
+      { id: 'ime2b2-smt-3', name: 'IMX2-SMT-03', shift: 2, category: 'SC', onlineStdDL: 12 },
     ],
     pcaLines: [
-      { id: 'ime2b2-pca-1', name: 'BU2-PCA-01', category: 'MB', faStdDL: 10, faShift: 2, testStdDL: 5, testShift: 2, packingStdDL: 3, packingShift: 2 },
-      { id: 'ime2b2-pca-2', name: 'BU2-PCA-02', category: 'SC', faStdDL: 8, faShift: 2, testStdDL: 4, testShift: 1, packingStdDL: 2, packingShift: 1 },
+      { id: 'ime2b2-pca-1', name: 'IMX2-PCA-01', category: 'MB', faStdDL: 10, faShift: 2, testStdDL: 5, testShift: 2, packingStdDL: 3, packingShift: 2 },
+      { id: 'ime2b2-pca-2', name: 'IMX2-PCA-02', category: 'SC', faStdDL: 8, faShift: 2, testStdDL: 4, testShift: 1, packingStdDL: 2, packingShift: 1 },
     ],
     cpuAssemblyLines: [
-      { id: 'ime2b2-cpu-1', name: 'BU2-SYS-01', assyDL: 28, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
-      { id: 'ime2b2-cpu-2', name: 'BU2-SYS-02', assyDL: 28, assyShift: 2, testDL: 8, testShift: 2, packDL: 5, packShift: 1 },
+      { id: 'ime2b2-cpu-1', name: 'IMX2-SYS-01', assyDL: 28, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
+      { id: 'ime2b2-cpu-2', name: 'IMX2-SYS-02', assyDL: 28, assyShift: 2, testDL: 8, testShift: 2, packDL: 5, packShift: 1 },
     ],
     rackAssemblyLines: [
-      { id: 'ime2b2-rack-1', name: 'BU2-RACK-01 (Standard Rack)', assyDL: 20, assyShift: 2, testDL: 8, testShift: 2, packDL: 4, packShift: 1 },
+      { id: 'ime2b2-rack-1', name: 'IMX2-RACK-01 (Standard Rack)', assyDL: 20, assyShift: 2, testDL: 8, testShift: 2, packDL: 4, packShift: 1 },
     ],
     qualityControl: {
       costCenter: ['DEPT-QC-7201', 'DEPT-QC-7210'],
@@ -425,6 +450,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 75,
       adminIDL: 16,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 30,
@@ -433,8 +463,8 @@ export const INITIAL_SITES: Record<string, SiteData> = {
   },
   ime2_bu5_bu6: {
     id: 'ime2_bu5_bu6',
-    name: 'IME2 BU5&BU6',
-    code: 'IME2-BU5/6',
+    name: 'IMX5',
+    code: 'IMX5',
     targetDemandDL: 2200,
     actualHrDL: 2050,
     actualHrIDL: 93,
@@ -451,21 +481,21 @@ export const INITIAL_SITES: Record<string, SiteData> = {
     pcaCostCenter: 'DEPT-PCA-7105',
     assemblyCostCenter: 'DEPT-SYS-7110',
     smtLines: [
-      { id: 'ime2b56-smt-1', name: 'BU56-SMT-01', shift: 3, category: 'MB', onlineStdDL: 18 },
-      { id: 'ime2b56-smt-2', name: 'BU56-SMT-02', shift: 3, category: 'MB', onlineStdDL: 18 },
-      { id: 'ime2b56-smt-3', name: 'BU56-SMT-03', shift: 2, category: 'SC', onlineStdDL: 14 },
+      { id: 'ime2b56-smt-1', name: 'IMX5-SMT-01', shift: 3, category: 'MB', onlineStdDL: 18 },
+      { id: 'ime2b56-smt-2', name: 'IMX5-SMT-02', shift: 3, category: 'MB', onlineStdDL: 18 },
+      { id: 'ime2b56-smt-3', name: 'IMX5-SMT-03', shift: 2, category: 'SC', onlineStdDL: 14 },
     ],
     pcaLines: [
-      { id: 'ime2b56-pca-1', name: 'BU56-PCA-01', category: 'MB', faStdDL: 12, faShift: 3, testStdDL: 6, testShift: 2, packingStdDL: 4, packingShift: 2 },
-      { id: 'ime2b56-pca-2', name: 'BU56-PCA-02', category: 'MB', faStdDL: 12, faShift: 2, testStdDL: 6, testShift: 2, packingStdDL: 4, packingShift: 2 },
-      { id: 'ime2b56-pca-3', name: 'BU56-PCA-03', category: 'SC', faStdDL: 9, faShift: 2, testStdDL: 4, testShift: 1, packingStdDL: 3, packingShift: 1 },
+      { id: 'ime2b56-pca-1', name: 'IMX5-PCA-01', category: 'MB', faStdDL: 12, faShift: 3, testStdDL: 6, testShift: 2, packingStdDL: 4, packingShift: 2 },
+      { id: 'ime2b56-pca-2', name: 'IMX5-PCA-02', category: 'MB', faStdDL: 12, faShift: 2, testStdDL: 6, testShift: 2, packingStdDL: 4, packingShift: 2 },
+      { id: 'ime2b56-pca-3', name: 'IMX5-PCA-03', category: 'SC', faStdDL: 9, faShift: 2, testStdDL: 4, testShift: 1, packingStdDL: 3, packingShift: 1 },
     ],
     cpuAssemblyLines: [
-      { id: 'ime2b56-cpu-1', name: 'BU56-SYS-01', assyDL: 36, assyShift: 3, testDL: 12, testShift: 2, packDL: 8, packShift: 2 },
-      { id: 'ime2b56-cpu-2', name: 'BU56-SYS-02', assyDL: 34, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
+      { id: 'ime2b56-cpu-1', name: 'IMX5-SYS-01', assyDL: 36, assyShift: 3, testDL: 12, testShift: 2, packDL: 8, packShift: 2 },
+      { id: 'ime2b56-cpu-2', name: 'IMX5-SYS-02', assyDL: 34, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
     ],
     rackAssemblyLines: [
-      { id: 'ime2b56-rack-1', name: 'BU56-RACK-01 (NVL Rack System)', assyDL: 26, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
+      { id: 'ime2b56-rack-1', name: 'IMX5-RACK-01 (NVL Rack System)', assyDL: 26, assyShift: 2, testDL: 10, testShift: 2, packDL: 6, packShift: 2 },
     ],
     qualityControl: {
       costCenter: ['DEPT-QC-7201', 'DEPT-QC-7210'],
@@ -485,6 +515,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       costCenter: 'DEPT-WH-7401',
       logisticsDL: 98,
       adminIDL: 22,
+    },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
     },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
@@ -546,6 +581,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 82,
       adminIDL: 18,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 34,
@@ -606,6 +646,11 @@ export const INITIAL_SITES: Record<string, SiteData> = {
       logisticsDL: 72,
       adminIDL: 16,
     },
+    engineering: {
+      costCenter: 'DEPT-ENG-7601',
+      dlEntry: 0,
+      idlEntry: 0,
+    },
     otherSupport: {
       costCenter: 'DEPT-OTH-7501',
       generalIDL: 30,
@@ -626,7 +671,7 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
     id: 'notif-2',
     title: 'Standards Updated',
-    message: 'IE_Admin_04 updated standard CPU Assembly DL allocation table for IME2 BU5&BU6.',
+    message: 'IE_Admin_04 updated standard CPU Assembly DL allocation table for IMX5.',
     time: '1h ago',
     type: 'info',
     read: false,
@@ -654,7 +699,7 @@ export const INITIAL_FEEDBACKS: FeedbackItem[] = [
   },
   {
     id: 'fb-2',
-    line: 'BU56-SYS-01 (IME2 BU5&BU6)',
+    line: 'IMX5-SYS-01 (IMX5)',
     author: 'Lin, Production Supervisor',
     department: 'Assembly Line 1',
     comment: 'New dual-fan heatsink station added to testing cell, standard DL optimized.',

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { SiteData, SmtLine, PcaLine, CpuAssemblyLine, RackAssemblyLine, QualityControlItem, WarehouseItem, TroubleshootingItem, OtherSupportItem, SubCategory, ShiftNumber, CurrentUser, IeStandardSubTab } from '../types';
+import { SiteData, SmtLine, PcaLine, CpuAssemblyLine, RackAssemblyLine, QualityControlItem, WarehouseItem, TroubleshootingItem, EngineeringItem, OtherSupportItem, SubCategory, ShiftNumber, CurrentUser, IeStandardSubTab } from '../types';
 import { CostCenterMultiPicker, CostCenterPreset } from './CostCenterMultiPicker';
 import { IEHistoricalManpowerOverview } from './IEHistoricalManpowerOverview';
 import { FiveDepartmentMonthlyMaintenance } from './FiveDepartmentMonthlyMaintenance';
@@ -12,6 +12,7 @@ const ASSEMBLY_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('System A
 const QC_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('Quality');
 const TROUBLESHOOTING_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('Troubleshooting');
 const WAREHOUSE_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('Warehouse');
+const ENGINEERING_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('Engineering');
 const OTHER_SUPPORT_HR_PRESETS: CostCenterPreset[] = getHrPresetsForProcess('Other Support');
 
 interface IEForecastViewProps {
@@ -76,10 +77,11 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const [baselineOpen, setBaselineOpen] = useState(true);
   const [tsOpen, setTsOpen] = useState(true);
   const [whOpen, setWhOpen] = useState(true);
+  const [engOpen, setEngOpen] = useState(true);
   const [otherSupportOpen, setOtherSupportOpen] = useState(true);
 
   // Consolidated Master Block Category Navigation Tab
-  type DepartmentCategoryTab = 'all' | 'mfg' | 'qc' | 'ts' | 'wh' | 'other';
+  type DepartmentCategoryTab = 'all' | 'mfg' | 'qc' | 'ts' | 'wh' | 'eng' | 'other';
   const [activeDeptTab, setActiveDeptTab] = useState<DepartmentCategoryTab>('all');
 
   // IE Standard Top-Level Menu Selection: 1. Historical Manpower Trend (Left) vs 2. 5 Functions & Configuration (Right)
@@ -116,22 +118,37 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     }
   };
 
-  // Subtotal calculations for SMT
+  // Subtotal calculations for SMT (Online + Line Offline + Common DL)
   const smtOnlineDL = (site.smtLines || []).reduce((acc, l) => {
     const shiftCount = typeof l.shift === 'number' ? l.shift : 1;
     return acc + (l.onlineStdDL || 0) * shiftCount;
   }, 0);
-  const smtOfflineDL = site.smtOfflineDL || 0;
+  const smtLineOfflineDL = (site.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : lineShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const smtCommonDL = site.smtOfflineDL || 0;
+  const smtOfflineDL = smtLineOfflineDL + smtCommonDL;
   const smtTotalDL = smtOnlineDL + smtOfflineDL;
 
-  // Subtotal calculations for PCA
+  // Subtotal calculations for PCA (Online + Line Offline + Common DL)
   const pcaOnlineDL = (site.pcaLines || []).reduce((acc, l) => {
     const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
     const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
     const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
     return acc + (l.faStdDL || 0) * faShifts + (l.testStdDL || 0) * testShifts + (l.packingStdDL || 0) * packShifts;
   }, 0);
-  const pcaOfflineDL = site.pcaOfflineDL || 0;
+  const pcaLineOfflineDL = (site.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const pcaCommonDL = site.pcaOfflineDL || 0;
+  const pcaOfflineDL = pcaLineOfflineDL + pcaCommonDL;
   const pcaTotalDL = pcaOnlineDL + pcaOfflineDL;
 
   // Subtotal calculations for System Assembly (CPU Assembly + Rack Assembly)
@@ -150,14 +167,61 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   }, 0);
 
   const assyOnlineDL = cpuAssyOnlineDL + rackAssyOnlineDL;
-  const assyOfflineDL = site.assemblyOfflineDL || 0;
+  const calcAssyLineOffline = (lines?: CpuAssemblyLine[]) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+      return acc + (l.offlineDL || 0) * offShift;
+    }, 0);
+  const cpuAssyLineOfflineDL = calcAssyLineOffline(site.cpuAssemblyLines);
+  const rackAssyLineOfflineDL = calcAssyLineOffline(site.rackAssemblyLines);
+  const assyLineOfflineDL = cpuAssyLineOfflineDL + rackAssyLineOfflineDL;
+  const assyCommonDL = site.assemblyOfflineDL || 0;
+  const assyOfflineDL = assyLineOfflineDL + assyCommonDL;
   const assyTotalDL = assyOnlineDL + assyOfflineDL;
 
-  // Total Manufacturing DL & IDL
+  // Total Manufacturing DL & IDL (Common IDL + per-line SMT/PCA/System Assembly IDL)
+  const smtLineIDL = (site.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const smtCommonIDL = site.smtIdl || 0;
+  const smtTotalIDL = smtLineIDL + smtCommonIDL;
+
+  const pcaLineIDL = (site.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const pcaCommonIDL = site.pcaIdl || 0;
+  const pcaTotalIDL = pcaLineIDL + pcaCommonIDL;
+
+  const calcAssyLineIDL = (lines?: CpuAssemblyLine[]) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const cpuAssyLineIDL = calcAssyLineIDL(site.cpuAssemblyLines);
+  const rackAssyLineIDL = calcAssyLineIDL(site.rackAssemblyLines);
+  const assyLineIDL = cpuAssyLineIDL + rackAssyLineIDL;
+  const assyCommonIDL = site.assemblyIdl || 0;
+  const assyTotalIDL = assyLineIDL + assyCommonIDL;
+
   const totalMfgOnlineDL = smtOnlineDL + pcaOnlineDL + assyOnlineDL;
   const totalMfgOfflineDL = smtOfflineDL + pcaOfflineDL + assyOfflineDL;
   const totalMfgDL = smtTotalDL + pcaTotalDL + assyTotalDL;
-  const totalMfgIDL = (site.smtIdl || 0) + (site.pcaIdl || 0) + (site.assemblyIdl || 0);
+  const totalMfgIDL = smtTotalIDL + pcaTotalIDL + assyTotalIDL;
 
   // Manufacturing Offline DL & IDL Shift Coverage & Avg per Shift
   const smtOfflineShift: ShiftNumber = typeof site.smtOfflineShift === 'number' ? site.smtOfflineShift : 2;
@@ -168,16 +232,16 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const assyIdlShift: ShiftNumber = typeof site.assemblyIdlShift === 'number' ? site.assemblyIdlShift : 2;
 
   const formatAvgPerShift = (val: number) => (Number.isInteger(val) ? String(val) : val.toFixed(1));
-  const smtOfflineAvgPerShift = smtOfflineShift > 0 ? smtOfflineDL / smtOfflineShift : 0;
-  const smtIdlAvgPerShift = smtIdlShift > 0 ? (site.smtIdl || 0) / smtIdlShift : 0;
-  const pcaOfflineAvgPerShift = pcaOfflineShift > 0 ? pcaOfflineDL / pcaOfflineShift : 0;
-  const pcaIdlAvgPerShift = pcaIdlShift > 0 ? (site.pcaIdl || 0) / pcaIdlShift : 0;
-  const assyOfflineAvgPerShift = assyOfflineShift > 0 ? assyOfflineDL / assyOfflineShift : 0;
-  const assyIdlAvgPerShift = assyIdlShift > 0 ? (site.assemblyIdl || 0) / assyIdlShift : 0;
+  const smtOfflineAvgPerShift = smtOfflineShift > 0 ? smtCommonDL / smtOfflineShift : 0;
+  const smtIdlAvgPerShift = smtIdlShift > 0 ? smtCommonIDL / smtIdlShift : 0;
+  const pcaOfflineAvgPerShift = pcaOfflineShift > 0 ? pcaCommonDL / pcaOfflineShift : 0;
+  const pcaIdlAvgPerShift = pcaIdlShift > 0 ? pcaCommonIDL / pcaIdlShift : 0;
+  const assyOfflineAvgPerShift = assyOfflineShift > 0 ? assyCommonDL / assyOfflineShift : 0;
+  const assyIdlAvgPerShift = assyIdlShift > 0 ? assyCommonIDL / assyIdlShift : 0;
 
-  // QC Subtotals
+  // QC Subtotals (item.dl stores Total DL directly; Avg/Shift = dl / shift)
   const qcTotalDL = (site.qualityControl.items && site.qualityControl.items.length > 0)
-    ? site.qualityControl.items.reduce((acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1), 0)
+    ? site.qualityControl.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
     : (site.qualityControl.pqcDL || 0) + (site.qualityControl.oqcStandardDL || site.qualityControl.oqcDL || 0);
   const qcTotalIDL = (site.qualityControl.items && site.qualityControl.items.length > 0)
     ? site.qualityControl.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
@@ -186,29 +250,35 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
         : (site.qualityControl.pqcDayShift || 0) + (site.qualityControl.pqcNightShift || 0)) +
       (site.qualityControl.oqcIndirectIDL || site.qualityControl.oqcIDL || 0);
 
-  // Support Subtotals
+  // Support Subtotals (item.dl stores Total DL directly; Avg/Shift = dl / shift)
   const tsTotalDL = (site.troubleShooting.items && site.troubleShooting.items.length > 0)
-    ? site.troubleShooting.items.reduce((acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1), 0)
+    ? site.troubleShooting.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
     : (site.troubleShooting.dlEntry || 0);
   const tsTotalIDL = (site.troubleShooting.items && site.troubleShooting.items.length > 0)
     ? site.troubleShooting.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
     : (site.troubleShooting.idlEntry || 0);
   const whTotalDL = (site.warehouse.items && site.warehouse.items.length > 0)
-    ? site.warehouse.items.reduce((acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1), 0)
+    ? site.warehouse.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
     : (site.warehouse.logisticsDL || 0);
   const whTotalIDL = (site.warehouse.items && site.warehouse.items.length > 0)
     ? site.warehouse.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
     : (site.warehouse.adminIDL || 0);
+  const engTotalDL = (site.engineering?.items && site.engineering.items.length > 0)
+    ? site.engineering.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+    : (site.engineering?.dlEntry || 0);
+  const engTotalIDL = (site.engineering?.items && site.engineering.items.length > 0)
+    ? site.engineering.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+    : (site.engineering?.idlEntry || 0);
   const otherTotalDL = (site.otherSupport.items && site.otherSupport.items.length > 0)
-    ? site.otherSupport.items.reduce((acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1), 0)
+    ? site.otherSupport.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
     : (site.otherSupport.dl ?? 0);
   const otherTotalIDL = (site.otherSupport.items && site.otherSupport.items.length > 0)
     ? site.otherSupport.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
     : (site.otherSupport.generalIDL || 0);
 
   // Full Plant Grand Totals
-  const plantGrandTotalDL = totalMfgDL + qcTotalDL + tsTotalDL + whTotalDL + otherTotalDL;
-  const plantGrandTotalIDL = totalMfgIDL + qcTotalIDL + tsTotalIDL + whTotalIDL + otherTotalIDL;
+  const plantGrandTotalDL = totalMfgDL + qcTotalDL + tsTotalDL + whTotalDL + engTotalDL + otherTotalDL;
+  const plantGrandTotalIDL = totalMfgIDL + qcTotalIDL + tsTotalIDL + whTotalIDL + engTotalIDL + otherTotalIDL;
   const plantGrandTotal = plantGrandTotalDL + plantGrandTotalIDL;
 
   const handleScrollToSegment = (segId: string) => {
@@ -225,6 +295,10 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     else if (segId === 'segment-warehouse') {
       setActiveDeptTab('wh');
       setWhOpen(true);
+    }
+    else if (segId === 'segment-engineering') {
+      setActiveDeptTab('eng');
+      setEngOpen(true);
     }
     else if (segId === 'segment-othersupport') {
       setActiveDeptTab('other');
@@ -268,6 +342,10 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       shift: 2,
       category: smtCategoryFilter,
       onlineStdDL: 12,
+      offlineDL: 0,
+      offlineShift: 2,
+      idl: 0,
+      idlShift: 2,
     };
     onUpdateSite({ ...site, smtLines: [...site.smtLines, newLine] });
   };
@@ -315,6 +393,10 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       testShift: 2,
       packingStdDL: 2,
       packingShift: 1,
+      offlineDL: 0,
+      offlineShift: 2,
+      idl: 0,
+      idlShift: 2,
     };
     onUpdateSite({ ...site, pcaLines: [...site.pcaLines, newLine] });
   };
@@ -361,6 +443,10 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       testShift: 2,
       packDL: 4,
       packShift: 1,
+      offlineDL: 0,
+      offlineShift: 2,
+      idl: 0,
+      idlShift: 2,
     };
     onUpdateSite({
       ...site,
@@ -393,6 +479,10 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       testShift: 2,
       packDL: 4,
       packShift: 1,
+      offlineDL: 0,
+      offlineShift: 2,
+      idl: 0,
+      idlShift: 2,
     };
     onUpdateSite({
       ...site,
@@ -435,6 +525,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
         name: 'PQC / SQC Process Audit (製程品質檢驗)',
         shift: 1,
         dl: pqcDL,
+        idlShift: 1,
         idl: pqcIDL,
       },
       {
@@ -442,6 +533,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
         name: 'OQC Outgoing Inspection (出貨檢驗/抽檢)',
         shift: 1,
         dl: oqcDL,
+        idlShift: 1,
         idl: oqcIDL,
       },
       {
@@ -449,6 +541,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
         name: 'IQC Incoming Inspection (進料檢驗/原物料品管)',
         shift: 1,
         dl: 0,
+        idlShift: 1,
         idl: 0,
       },
       {
@@ -456,6 +549,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
         name: 'Reliability & ORT Lab (信賴性與可靠度實驗室)',
         shift: 1,
         dl: 0,
+        idlShift: 1,
         idl: 0,
       },
     ];
@@ -474,6 +568,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     ? site.qualityControl.items
     : defaultQcItems;
 
+  const qcTotalAvgPerShift = qcItems.reduce((acc, it) => {
+    const shiftCount = typeof it.shift === 'number' ? it.shift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.dl) || 0) / shiftCount : 0);
+  }, 0);
+  const qcTotalIdlAvgPerShift = qcItems.reduce((acc, it) => {
+    const shiftCount = typeof it.idlShift === 'number' ? it.idlShift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.idl) || 0) / shiftCount : 0);
+  }, 0);
+
   const getItemEffectiveDL = (item: { dl?: number; shift?: ShiftNumber }) =>
     (Number(item.dl) || 0) * (typeof item.shift === 'number' ? item.shift : 1);
 
@@ -484,20 +587,22 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       id: `qc-${Date.now()}`,
       name: `QC Station ${currentItems.length + 1}`,
       shift: 2,
-      dl: 4,
+      dl: 8,
+      idlShift: 1,
       idl: 1,
     };
     const updated = [...currentItems, newItem];
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       qualityControl: {
         ...site.qualityControl,
+        dlMode: 'total',
         items: updated,
-        pqcDL: updated[0] ? getItemEffectiveDL(updated[0]) : 0,
+        pqcDL: updated[0] ? Number(updated[0].dl) || 0 : 0,
         pqcIDL: updated[0] ? Number(updated[0].idl) || 0 : 0,
-        oqcStandardDL: updated.slice(1).reduce((s, it) => s + getItemEffectiveDL(it), 0),
+        oqcStandardDL: updated.slice(1).reduce((s, it) => s + (Number(it.dl) || 0), 0),
         oqcIndirectIDL: updated.slice(1).reduce((s, it) => s + (Number(it.idl) || 0), 0),
         oqcDL: newTotalDL,
         oqcIDL: newTotalIDL,
@@ -514,23 +619,24 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
           [field]:
             field === 'name'
               ? value
-              : field === 'shift'
+              : field === 'shift' || field === 'idlShift'
               ? (Number(value) as ShiftNumber)
               : Math.max(0, Number(value) || 0),
         };
       }
       return item;
     });
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       qualityControl: {
         ...site.qualityControl,
+        dlMode: 'total',
         items: updated,
-        pqcDL: updated[0] ? getItemEffectiveDL(updated[0]) : 0,
+        pqcDL: updated[0] ? Number(updated[0].dl) || 0 : 0,
         pqcIDL: updated[0] ? Number(updated[0].idl) || 0 : 0,
-        oqcStandardDL: updated.slice(1).reduce((s, it) => s + getItemEffectiveDL(it), 0),
+        oqcStandardDL: updated.slice(1).reduce((s, it) => s + (Number(it.dl) || 0), 0),
         oqcIndirectIDL: updated.slice(1).reduce((s, it) => s + (Number(it.idl) || 0), 0),
         oqcDL: newTotalDL,
         oqcIDL: newTotalIDL,
@@ -541,16 +647,17 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const handleDeleteQcItem = (id: string) => {
     const currentItems = qcItems;
     const updated = currentItems.filter((item) => item.id !== id);
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       qualityControl: {
         ...site.qualityControl,
+        dlMode: 'total',
         items: updated,
-        pqcDL: updated[0] ? getItemEffectiveDL(updated[0]) : 0,
+        pqcDL: updated[0] ? Number(updated[0].dl) || 0 : 0,
         pqcIDL: updated[0] ? Number(updated[0].idl) || 0 : 0,
-        oqcStandardDL: updated.slice(1).reduce((s, it) => s + getItemEffectiveDL(it), 0),
+        oqcStandardDL: updated.slice(1).reduce((s, it) => s + (Number(it.dl) || 0), 0),
         oqcIndirectIDL: updated.slice(1).reduce((s, it) => s + (Number(it.idl) || 0), 0),
         oqcDL: newTotalDL,
         oqcIDL: newTotalIDL,
@@ -565,6 +672,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'Material Logistics (收發料/倉管)',
       shift: 1,
       dl: site.warehouse.logisticsDL || 0,
+      idlShift: 1,
       idl: 0,
     },
     {
@@ -572,6 +680,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'Inventory Control (物控/帳務)',
       shift: 1,
       dl: 0,
+      idlShift: 1,
       idl: site.warehouse.adminIDL || 0,
     },
   ], [site.warehouse.logisticsDL, site.warehouse.adminIDL]);
@@ -580,6 +689,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     ? site.warehouse.items
     : defaultWarehouseItems;
 
+  const whTotalAvgPerShift = warehouseItems.reduce((acc, it) => {
+    const shiftCount = typeof it.shift === 'number' ? it.shift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.dl) || 0) / shiftCount : 0);
+  }, 0);
+  const whTotalIdlAvgPerShift = warehouseItems.reduce((acc, it) => {
+    const shiftCount = typeof it.idlShift === 'number' ? it.idlShift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.idl) || 0) / shiftCount : 0);
+  }, 0);
+
   const handleAddWarehouseItem = () => {
     setWhOpen(true);
     const currentItems = warehouseItems;
@@ -587,16 +705,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       id: `wh-${Date.now()}`,
       name: `Warehouse Function ${currentItems.length + 1}`,
       shift: 2,
-      dl: 4,
+      dl: 8,
+      idlShift: 1,
       idl: 1,
     };
     const updated = [...currentItems, newItem];
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       warehouse: {
         ...site.warehouse,
+        dlMode: 'total',
         items: updated,
         logisticsDL: newTotalDL,
         adminIDL: newTotalIDL,
@@ -613,19 +733,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
           [field]:
             field === 'name'
               ? value
-              : field === 'shift'
+              : field === 'shift' || field === 'idlShift'
               ? (Number(value) as ShiftNumber)
               : Math.max(0, Number(value) || 0),
         };
       }
       return item;
     });
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       warehouse: {
         ...site.warehouse,
+        dlMode: 'total',
         items: updated,
         logisticsDL: newTotalDL,
         adminIDL: newTotalIDL,
@@ -636,12 +757,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const handleDeleteWarehouseItem = (id: string) => {
     const currentItems = warehouseItems;
     const updated = currentItems.filter((item) => item.id !== id);
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       warehouse: {
         ...site.warehouse,
+        dlMode: 'total',
         items: updated,
         logisticsDL: newTotalDL,
         adminIDL: newTotalIDL,
@@ -656,6 +778,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'Debug & Failure Analysis (Debug/FA)',
       shift: 1,
       dl: site.troubleShooting.dlEntry || 0,
+      idlShift: 1,
       idl: 0,
     },
     {
@@ -663,6 +786,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'BGA & Board Repair Cell (維修站/RMA)',
       shift: 1,
       dl: 0,
+      idlShift: 1,
       idl: site.troubleShooting.idlEntry || 0,
     },
   ], [site.troubleShooting.dlEntry, site.troubleShooting.idlEntry]);
@@ -671,6 +795,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     ? site.troubleShooting.items
     : defaultTroubleshootingItems;
 
+  const tsTotalAvgPerShift = troubleshootingItems.reduce((acc, it) => {
+    const shiftCount = typeof it.shift === 'number' ? it.shift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.dl) || 0) / shiftCount : 0);
+  }, 0);
+  const tsTotalIdlAvgPerShift = troubleshootingItems.reduce((acc, it) => {
+    const shiftCount = typeof it.idlShift === 'number' ? it.idlShift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.idl) || 0) / shiftCount : 0);
+  }, 0);
+
   const handleAddTroubleshootingItem = () => {
     setTsOpen(true);
     const currentItems = troubleshootingItems;
@@ -678,16 +811,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       id: `ts-${Date.now()}`,
       name: `Trouble Shooting Station ${currentItems.length + 1}`,
       shift: 2,
-      dl: 4,
+      dl: 8,
+      idlShift: 1,
       idl: 1,
     };
     const updated = [...currentItems, newItem];
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       troubleShooting: {
         ...site.troubleShooting,
+        dlMode: 'total',
         items: updated,
         dlEntry: newTotalDL,
         idlEntry: newTotalIDL,
@@ -704,19 +839,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
           [field]:
             field === 'name'
               ? value
-              : field === 'shift'
+              : field === 'shift' || field === 'idlShift'
               ? (Number(value) as ShiftNumber)
               : Math.max(0, Number(value) || 0),
         };
       }
       return item;
     });
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       troubleShooting: {
         ...site.troubleShooting,
+        dlMode: 'total',
         items: updated,
         dlEntry: newTotalDL,
         idlEntry: newTotalIDL,
@@ -727,12 +863,122 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const handleDeleteTroubleshootingItem = (id: string) => {
     const currentItems = troubleshootingItems;
     const updated = currentItems.filter((item) => item.id !== id);
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       troubleShooting: {
         ...site.troubleShooting,
+        dlMode: 'total',
+        items: updated,
+        dlEntry: newTotalDL,
+        idlEntry: newTotalIDL,
+      },
+    });
+  };
+
+  // Engineering Items Resolution & Handlers
+  const defaultEngineeringItems: EngineeringItem[] = React.useMemo(() => [
+    {
+      id: 'eng-item-1',
+      name: 'Equipment & Process Engineering (設備/製程工程)',
+      shift: 1,
+      dl: site.engineering?.dlEntry || 0,
+      idlShift: 1,
+      idl: 0,
+    },
+    {
+      id: 'eng-item-2',
+      name: 'Test & Automation Engineering (測試/自動化工程)',
+      shift: 1,
+      dl: 0,
+      idlShift: 1,
+      idl: site.engineering?.idlEntry || 0,
+    },
+  ], [site.engineering?.dlEntry, site.engineering?.idlEntry]);
+
+  const engineeringItems: EngineeringItem[] = (site.engineering?.items && site.engineering.items.length > 0)
+    ? site.engineering.items
+    : defaultEngineeringItems;
+
+  const engTotalAvgPerShift = engineeringItems.reduce((acc, it) => {
+    const shiftCount = typeof it.shift === 'number' ? it.shift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.dl) || 0) / shiftCount : 0);
+  }, 0);
+  const engTotalIdlAvgPerShift = engineeringItems.reduce((acc, it) => {
+    const shiftCount = typeof it.idlShift === 'number' ? it.idlShift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.idl) || 0) / shiftCount : 0);
+  }, 0);
+
+  const handleAddEngineeringItem = () => {
+    setEngOpen(true);
+    const currentItems = engineeringItems;
+    const newItem: EngineeringItem = {
+      id: `eng-${Date.now()}`,
+      name: `Engineering Station ${currentItems.length + 1}`,
+      shift: 2,
+      dl: 4,
+      idlShift: 1,
+      idl: 2,
+    };
+    const updated = [...currentItems, newItem];
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
+    const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
+    onUpdateSite({
+      ...site,
+      engineering: {
+        costCenter: site.engineering?.costCenter ?? 'DEPT-ENG-7601',
+        ...site.engineering,
+        dlMode: 'total',
+        items: updated,
+        dlEntry: newTotalDL,
+        idlEntry: newTotalIDL,
+      },
+    });
+  };
+
+  const handleUpdateEngineeringItem = (id: string, field: keyof EngineeringItem, value: any) => {
+    const currentItems = engineeringItems;
+    const updated = currentItems.map((item) => {
+      if (item.id === id) {
+        return {
+          ...item,
+          [field]:
+            field === 'name'
+              ? value
+              : field === 'shift' || field === 'idlShift'
+              ? (Number(value) as ShiftNumber)
+              : Math.max(0, Number(value) || 0),
+        };
+      }
+      return item;
+    });
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
+    const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
+    onUpdateSite({
+      ...site,
+      engineering: {
+        costCenter: site.engineering?.costCenter ?? 'DEPT-ENG-7601',
+        ...site.engineering,
+        dlMode: 'total',
+        items: updated,
+        dlEntry: newTotalDL,
+        idlEntry: newTotalIDL,
+      },
+    });
+  };
+
+  const handleDeleteEngineeringItem = (id: string) => {
+    const currentItems = engineeringItems;
+    const updated = currentItems.filter((item) => item.id !== id);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
+    const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
+    onUpdateSite({
+      ...site,
+      engineering: {
+        costCenter: site.engineering?.costCenter ?? 'DEPT-ENG-7601',
+        ...site.engineering,
+        dlMode: 'total',
         items: updated,
         dlEntry: newTotalDL,
         idlEntry: newTotalIDL,
@@ -747,6 +993,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'Plant Facility & Cleanroom Ops (廠務設施)',
       shift: 1,
       dl: site.otherSupport.dl ?? 0,
+      idlShift: 1,
       idl: 0,
     },
     {
@@ -754,6 +1001,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       name: 'General Administration & Affairs (總務與廠區行政)',
       shift: 1,
       dl: 0,
+      idlShift: 1,
       idl: site.otherSupport.generalIDL || 0,
     },
   ], [site.otherSupport.dl, site.otherSupport.generalIDL]);
@@ -762,6 +1010,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     ? site.otherSupport.items
     : defaultOtherSupportItems;
 
+  const otherTotalAvgPerShift = otherSupportItems.reduce((acc, it) => {
+    const shiftCount = typeof it.shift === 'number' ? it.shift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.dl) || 0) / shiftCount : 0);
+  }, 0);
+  const otherTotalIdlAvgPerShift = otherSupportItems.reduce((acc, it) => {
+    const shiftCount = typeof it.idlShift === 'number' ? it.idlShift : 1;
+    return acc + (shiftCount > 0 ? (Number(it.idl) || 0) / shiftCount : 0);
+  }, 0);
+
   const handleAddOtherSupportItem = () => {
     setOtherSupportOpen(true);
     const currentItems = otherSupportItems;
@@ -769,16 +1026,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
       id: `oth-${Date.now()}`,
       name: `Other Support Function ${currentItems.length + 1}`,
       shift: 2,
-      dl: 2,
+      dl: 4,
+      idlShift: 1,
       idl: 2,
     };
     const updated = [...currentItems, newItem];
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       otherSupport: {
         ...site.otherSupport,
+        dlMode: 'total',
         items: updated,
         dl: newTotalDL,
         generalIDL: newTotalIDL,
@@ -795,19 +1054,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
           [field]:
             field === 'name'
               ? value
-              : field === 'shift'
+              : field === 'shift' || field === 'idlShift'
               ? (Number(value) as ShiftNumber)
               : Math.max(0, Number(value) || 0),
         };
       }
       return item;
     });
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       otherSupport: {
         ...site.otherSupport,
+        dlMode: 'total',
         items: updated,
         dl: newTotalDL,
         generalIDL: newTotalIDL,
@@ -818,12 +1078,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
   const handleDeleteOtherSupportItem = (id: string) => {
     const currentItems = otherSupportItems;
     const updated = currentItems.filter((item) => item.id !== id);
-    const newTotalDL = updated.reduce((sum, item) => sum + getItemEffectiveDL(item), 0);
+    const newTotalDL = updated.reduce((sum, item) => sum + (Number(item.dl) || 0), 0);
     const newTotalIDL = updated.reduce((sum, item) => sum + (Number(item.idl) || 0), 0);
     onUpdateSite({
       ...site,
       otherSupport: {
         ...site.otherSupport,
+        dlMode: 'total',
         items: updated,
         dl: newTotalDL,
         generalIDL: newTotalIDL,
@@ -896,7 +1157,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
               <div className="px-3 py-1.5 bg-[#131316] rounded-lg border border-[#524437]/50 flex items-center gap-1.5" title="Total Plant Offline DL - Links to APS Demand (scales with production capacity)">
                 <span className="text-[11px] font-['JetBrains_Mono'] text-[#d7c3b2]/70">Offline DL:</span>
                 <span className="text-xs font-['JetBrains_Mono'] font-bold text-[#ffb86b]">
-                  {totalMfgOfflineDL + qcTotalDL + tsTotalDL + whTotalDL + otherTotalDL} DL
+                  {totalMfgOfflineDL + qcTotalDL + tsTotalDL + whTotalDL + engTotalDL + otherTotalDL} DL
                 </span>
               </div>
               <div className="px-3.5 py-1.5 bg-[#ffb86b]/15 rounded-lg border border-[#ffb86b]/40 flex items-center gap-2" title="Total Plant Direct Labor (DL) - Capacity Variable in APS Demand">
@@ -1001,6 +1262,23 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
               activeDeptTab === 'wh' ? 'bg-[#3b0764]/20 text-[#3b0764]' : 'bg-[#c084fc]/15 text-[#c084fc]'
             }`}>
               {whTotalDL} DL
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveDeptTab('eng')}
+            className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all shrink-0 ${
+              activeDeptTab === 'eng'
+                ? 'bg-[#34d399] text-[#022c22] shadow-md'
+                : 'bg-[#1C1D22] text-[#d7c3b2]/80 hover:text-[#e5e1e6] hover:bg-[#26272e] border border-[#524437]/40'
+            }`}
+          >
+            <span className="material-symbols-outlined text-sm">engineering</span>
+            <span>ENGINEERING (ENG)</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+              activeDeptTab === 'eng' ? 'bg-[#022c22]/20 text-[#022c22]' : 'bg-[#34d399]/15 text-[#34d399]'
+            }`}>
+              {engTotalDL} DL
             </span>
           </button>
 
@@ -1175,7 +1453,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     )}
                   </div>
                   <span className="text-[11px] font-medium text-[#d7c3b2]/80 font-['JetBrains_Mono'] tracking-wide pl-8">
-                    Online: {smtOnlineDL} + Offline: {smtOfflineDL} ({smtOfflineShift}S • Avg {formatAvgPerShift(smtOfflineAvgPerShift)}/S) = Total {smtTotalDL} DL • IDL: {site.smtIdl ?? 0} ({smtIdlShift}S • Avg {formatAvgPerShift(smtIdlAvgPerShift)}/S)
+                    Online: {smtOnlineDL} + Offline: {smtLineOfflineDL} + Common: {smtCommonDL} ({smtOfflineShift}S • Avg {formatAvgPerShift(smtOfflineAvgPerShift)}/S) = Total {smtTotalDL} DL • IDL: {smtLineIDL} + Common: {smtCommonIDL} ({smtIdlShift}S • Avg {formatAvgPerShift(smtIdlAvgPerShift)}/S) = {smtTotalIDL} IDL
                   </span>
                 </div>
 
@@ -1191,13 +1469,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     disabled={!hasEditPermission}
                   />
 
-                  {/* Parallel Offline DL with Shift */}
+                  {/* Parallel Common DL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#ffb86b]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#ffb86b] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#ffb86b] leading-none">engineering</span>
-                      Offline DL:
+                      Common DL:
                     </label>
                     <input
                       id="input-smt-offline-dl"
@@ -1209,7 +1487,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#ffb86b] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#ffb86b]/40 focus:border-[#ffb86b]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "SMT Total Offline DL pool" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "SMT Common DL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1222,7 +1500,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "SMT Offline DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "SMT Common DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -1232,13 +1510,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     </select>
                   </div>
 
-                  {/* Parallel SMT IDL with Shift */}
+                  {/* Parallel Common IDL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#5de6ff]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#5de6ff] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#5de6ff] leading-none">support_agent</span>
-                      SMT IDL:
+                      Common IDL:
                     </label>
                     <input
                       id="input-smt-idl"
@@ -1250,7 +1528,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#5de6ff] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#5de6ff]/40 focus:border-[#5de6ff]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "SMT Segment Indirect Labor" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "SMT Common IDL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1263,7 +1541,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "SMT IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "SMT Common IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -1359,13 +1637,25 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#ffb86b]">
                         TOTAL LINE ONLINE DL
                       </th>
+                      <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#f59e0b]">
+                        OFFLINE DL
+                        <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                          Offline STD DL/SHIFT × Shift
+                        </span>
+                      </th>
+                      <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#5de6ff]">
+                        SMT IDL
+                        <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                          SMT STD IDL/SHIFT × Shift
+                        </span>
+                      </th>
                       <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredSmtLines.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                        <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
                           No SMT lines configured for {smtCategoryFilter} category. Click "ADD SMT LINE" to create.
                         </td>
                       </tr>
@@ -1373,6 +1663,14 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       filteredSmtLines.map((line) => {
                         const shiftCount = typeof line.shift === 'number' ? line.shift : 1;
                         const lineTotal = (line.onlineStdDL || 0) * shiftCount;
+                        const offlineStdPerShift = line.offlineDL ?? 0;
+                        const offlineShiftCount =
+                          typeof line.offlineShift === 'number' ? line.offlineShift : shiftCount;
+                        const lineOfflineTotal = offlineStdPerShift * offlineShiftCount;
+                        const idlStdPerShift = line.idl ?? 0;
+                        const idlShiftCount =
+                          typeof line.idlShift === 'number' ? line.idlShift : shiftCount;
+                        const lineIdlTotal = idlStdPerShift * idlShiftCount;
 
                         return (
                           <tr
@@ -1429,6 +1727,122 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
                               {lineTotal} DL
                             </td>
+                            <td className="p-2.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  disabled={!hasEditPermission}
+                                  value={offlineStdPerShift}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(
+                                      line.id,
+                                      'offlineDL',
+                                      Math.max(0, Number(e.target.value))
+                                    )
+                                  }
+                                  className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#ffb86b]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Offline STD DL / SHIFT'
+                                      : `Read-Only: Only ${site.code} IE can modify manpower`
+                                  }
+                                />
+                                <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                <select
+                                  disabled={!hasEditPermission}
+                                  value={offlineShiftCount}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(
+                                      line.id,
+                                      'offlineShift',
+                                      Number(e.target.value) as ShiftNumber
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Select Offline DL shifts (0 to 4)'
+                                      : `Read-Only: Only ${site.code} IE can change shifts`
+                                  }
+                                >
+                                  <option value={0}>0S</option>
+                                  <option value={1}>1S</option>
+                                  <option value={2}>2S</option>
+                                  <option value={3}>3S</option>
+                                  <option value={4}>4S</option>
+                                </select>
+                                <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#f59e0b] min-w-[44px] text-right">
+                                  = {lineOfflineTotal} DL
+                                </span>
+                              </div>
+                            </td>
+                            <td className="p-2.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  disabled={!hasEditPermission}
+                                  value={idlStdPerShift}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(
+                                      line.id,
+                                      'idl',
+                                      Math.max(0, Number(e.target.value))
+                                    )
+                                  }
+                                  className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#5de6ff]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'SMT STD IDL / SHIFT'
+                                      : `Read-Only: Only ${site.code} IE can modify manpower`
+                                  }
+                                />
+                                <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                <select
+                                  disabled={!hasEditPermission}
+                                  value={idlShiftCount}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(
+                                      line.id,
+                                      'idlShift',
+                                      Number(e.target.value) as ShiftNumber
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Select SMT IDL shifts (0 to 4)'
+                                      : `Read-Only: Only ${site.code} IE can change shifts`
+                                  }
+                                >
+                                  <option value={0}>0S</option>
+                                  <option value={1}>1S</option>
+                                  <option value={2}>2S</option>
+                                  <option value={3}>3S</option>
+                                  <option value={4}>4S</option>
+                                </select>
+                                <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#5de6ff] min-w-[46px] text-right">
+                                  = {lineIdlTotal} IDL
+                                </span>
+                              </div>
+                            </td>
                             <td className="p-2.5 text-center">
                               <button
                                 onClick={() => handleDeleteSmtLine(line.id)}
@@ -1478,7 +1892,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     )}
                   </div>
                   <span className="text-[11px] font-medium text-[#d7c3b2]/80 font-['JetBrains_Mono'] tracking-wide pl-8">
-                    Online: {pcaOnlineDL} + Offline: {pcaOfflineDL} ({pcaOfflineShift}S • Avg {formatAvgPerShift(pcaOfflineAvgPerShift)}/S) = Total {pcaTotalDL} DL • IDL: {site.pcaIdl ?? 0} ({pcaIdlShift}S • Avg {formatAvgPerShift(pcaIdlAvgPerShift)}/S)
+                    Online: {pcaOnlineDL} + Offline: {pcaLineOfflineDL} + Common: {pcaCommonDL} ({pcaOfflineShift}S • Avg {formatAvgPerShift(pcaOfflineAvgPerShift)}/S) = Total {pcaTotalDL} DL • IDL: {pcaLineIDL} + Common: {pcaCommonIDL} ({pcaIdlShift}S • Avg {formatAvgPerShift(pcaIdlAvgPerShift)}/S) = {pcaTotalIDL} IDL
                   </span>
                 </div>
 
@@ -1494,13 +1908,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     disabled={!hasEditPermission}
                   />
 
-                  {/* Parallel Offline DL with Shift */}
+                  {/* Parallel Common DL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#ffb86b]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#ffb86b] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#ffb86b] leading-none">engineering</span>
-                      Offline DL:
+                      Common DL:
                     </label>
                     <input
                       id="input-pca-offline-dl"
@@ -1512,7 +1926,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#ffb86b] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#ffb86b]/40 focus:border-[#ffb86b]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "PCA Total Offline DL pool" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "PCA Common DL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1525,7 +1939,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "PCA Offline DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "PCA Common DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -1535,13 +1949,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     </select>
                   </div>
 
-                  {/* Parallel PCA IDL with Shift */}
+                  {/* Parallel Common IDL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#5de6ff]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#5de6ff] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#5de6ff] leading-none">support_agent</span>
-                      PCA IDL:
+                      Common IDL:
                     </label>
                     <input
                       id="input-pca-idl"
@@ -1553,7 +1967,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#5de6ff] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#5de6ff]/40 focus:border-[#5de6ff]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "PCA Segment Indirect Labor" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "PCA Common IDL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1566,7 +1980,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "PCA IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "PCA Common IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -1662,8 +2076,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
                         PACKING (DL × SHIFT)
                       </th>
-                      <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#ffb86b]">
-                        TOTAL LINE DL
+                      <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#ffb86b]">
+                        TOTAL LINE ONLINE DL
+                      </th>
+                      <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#f59e0b]">
+                        OFFLINE DL
+                        <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                          Offline STD DL/SHIFT × Shift
+                        </span>
+                      </th>
+                      <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#5de6ff]">
+                        PCA IDL
+                        <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                          PCA STD IDL/SHIFT × Shift
+                        </span>
                       </th>
                       <th className="p-3 border-b border-[#524437]/40 text-center w-14">ACTION</th>
                     </tr>
@@ -1671,7 +2097,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   <tbody>
                     {filteredPcaLines.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                        <td colSpan={8} className="p-6 text-center text-[#d7c3b2]/50 italic">
                           No PCA lines configured for {pcaCategoryFilter} category. Click "ADD PCA LINE" to create.
                         </td>
                       </tr>
@@ -1684,6 +2110,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           (line.faStdDL || 0) * faShifts +
                           (line.testStdDL || 0) * testShifts +
                           (line.packingStdDL || 0) * packShifts;
+                        const fallbackOfflineShift = Math.max(faShifts, testShifts, packShifts);
+                        const offlineStdPerShift = line.offlineDL ?? 0;
+                        const offlineShiftCount =
+                          typeof line.offlineShift === 'number' ? line.offlineShift : fallbackOfflineShift;
+                        const lineOfflineTotal = offlineStdPerShift * offlineShiftCount;
+                        const idlStdPerShift = line.idl ?? 0;
+                        const idlShiftCount =
+                          typeof line.idlShift === 'number' ? line.idlShift : fallbackOfflineShift;
+                        const lineIdlTotal = idlStdPerShift * idlShiftCount;
 
                         return (
                           <tr
@@ -1817,6 +2252,124 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                               {lineTotal} DL
                             </td>
 
+                            <td className="p-2.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  disabled={!hasEditPermission}
+                                  value={offlineStdPerShift}
+                                  onChange={(e) =>
+                                    handleUpdatePcaLine(
+                                      line.id,
+                                      'offlineDL',
+                                      Math.max(0, Number(e.target.value))
+                                    )
+                                  }
+                                  className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#ffb86b]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Offline STD DL / SHIFT'
+                                      : `Read-Only: Only ${site.code} IE can modify manpower`
+                                  }
+                                />
+                                <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                <select
+                                  disabled={!hasEditPermission}
+                                  value={offlineShiftCount}
+                                  onChange={(e) =>
+                                    handleUpdatePcaLine(
+                                      line.id,
+                                      'offlineShift',
+                                      Number(e.target.value) as ShiftNumber
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Select Offline DL shifts (0 to 4)'
+                                      : `Read-Only: Only ${site.code} IE can change shifts`
+                                  }
+                                >
+                                  <option value={0}>0S</option>
+                                  <option value={1}>1S</option>
+                                  <option value={2}>2S</option>
+                                  <option value={3}>3S</option>
+                                  <option value={4}>4S</option>
+                                </select>
+                                <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#f59e0b] min-w-[44px] text-right">
+                                  = {lineOfflineTotal} DL
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="p-2.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  disabled={!hasEditPermission}
+                                  value={idlStdPerShift}
+                                  onChange={(e) =>
+                                    handleUpdatePcaLine(
+                                      line.id,
+                                      'idl',
+                                      Math.max(0, Number(e.target.value))
+                                    )
+                                  }
+                                  className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#5de6ff]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'PCA STD IDL / SHIFT'
+                                      : `Read-Only: Only ${site.code} IE can modify manpower`
+                                  }
+                                />
+                                <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                <select
+                                  disabled={!hasEditPermission}
+                                  value={idlShiftCount}
+                                  onChange={(e) =>
+                                    handleUpdatePcaLine(
+                                      line.id,
+                                      'idlShift',
+                                      Number(e.target.value) as ShiftNumber
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission
+                                      ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                  }`}
+                                  title={
+                                    hasEditPermission
+                                      ? 'Select PCA IDL shifts (0 to 4)'
+                                      : `Read-Only: Only ${site.code} IE can change shifts`
+                                  }
+                                >
+                                  <option value={0}>0S</option>
+                                  <option value={1}>1S</option>
+                                  <option value={2}>2S</option>
+                                  <option value={3}>3S</option>
+                                  <option value={4}>4S</option>
+                                </select>
+                                <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#5de6ff] min-w-[46px] text-right">
+                                  = {lineIdlTotal} IDL
+                                </span>
+                              </div>
+                            </td>
+
                             <td className="p-2.5 text-center">
                               <button
                                 onClick={() => handleDeletePcaLine(line.id)}
@@ -1868,7 +2421,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     )}
                   </div>
                   <span className="text-[11px] font-medium text-[#d7c3b2]/80 font-['JetBrains_Mono'] tracking-wide pl-8">
-                    Online: {assyOnlineDL} DL (CPU: {cpuAssyOnlineDL} + Rack: {rackAssyOnlineDL}) + Offline: {assyOfflineDL} ({assyOfflineShift}S • Avg {formatAvgPerShift(assyOfflineAvgPerShift)}/S) = Total {assyTotalDL} DL • IDL: {site.assemblyIdl ?? 0} ({assyIdlShift}S • Avg {formatAvgPerShift(assyIdlAvgPerShift)}/S)
+                    Online: {assyOnlineDL} DL (CPU: {cpuAssyOnlineDL} + Rack: {rackAssyOnlineDL}) + Offline: {assyLineOfflineDL} + Common: {assyCommonDL} ({assyOfflineShift}S • Avg {formatAvgPerShift(assyOfflineAvgPerShift)}/S) = Total {assyTotalDL} DL • IDL: {assyLineIDL} + Common: {assyCommonIDL} ({assyIdlShift}S • Avg {formatAvgPerShift(assyIdlAvgPerShift)}/S) = {assyTotalIDL} IDL
                   </span>
                 </div>
 
@@ -1884,13 +2437,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     disabled={!hasEditPermission}
                   />
 
-                  {/* Parallel Offline DL with Shift */}
+                  {/* Parallel Common DL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#ffb86b]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#ffb86b] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#ffb86b] leading-none">engineering</span>
-                      Offline DL:
+                      Common DL:
                     </label>
                     <input
                       id="input-assembly-offline-dl"
@@ -1902,7 +2455,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#ffb86b] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#ffb86b]/40 focus:border-[#ffb86b]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "System Assembly Total Offline DL pool" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "System Assembly Common DL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1915,7 +2468,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "System Assembly Offline DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "System Assembly Common DL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -1925,13 +2478,13 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     </select>
                   </div>
 
-                  {/* Parallel ASSY IDL with Shift */}
+                  {/* Parallel Common IDL with Shift */}
                   <div className={`flex items-center h-[34px] box-border gap-1.5 bg-[#131316] px-2.5 rounded-md border transition-colors shrink-0 ${
                     hasEditPermission ? 'border-[#524437]/40 hover:border-[#5de6ff]/60' : 'border-[#524437]/20 opacity-70'
                   }`}>
                     <label className="font-['JetBrains_Mono'] text-[10px] text-[#5de6ff] font-semibold uppercase whitespace-nowrap flex items-center gap-1 leading-none">
                       <span className="material-symbols-outlined text-[13px] text-[#5de6ff] leading-none">support_agent</span>
-                      ASSY IDL:
+                      Common IDL:
                     </label>
                     <input
                       id="input-assembly-idl"
@@ -1943,7 +2496,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       className={`w-12 h-6 px-1.5 rounded text-center text-xs font-bold text-[#5de6ff] font-['JetBrains_Mono'] focus:outline-none leading-none ${
                         hasEditPermission ? 'bg-[#201f23] border border-[#5de6ff]/40 focus:border-[#5de6ff]' : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-75'
                       }`}
-                      title={hasEditPermission ? "Assembly Segment Indirect Labor" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "System Assembly Common IDL pool" : `Read-Only: Requires ${site.code} IE permission`}
                     />
                     <span className="text-[10px] font-['JetBrains_Mono'] text-[#d7c3b2]/50">÷</span>
                     <select
@@ -1956,7 +2509,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
                           : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
                       }`}
-                      title={hasEditPermission ? "System Assembly IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
+                      title={hasEditPermission ? "System Assembly Common IDL shift coverage" : `Read-Only: Requires ${site.code} IE permission`}
                     >
                       <option value={0}>0S</option>
                       <option value={1}>1S</option>
@@ -2054,11 +2607,11 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 <div className="flex items-center gap-3">
                   {assemblyCategoryFilter === 'CPU' ? (
                     <span className="font-['JetBrains_Mono'] text-[11px] font-bold px-2 py-0.5 rounded bg-[#ffb86b]/15 text-[#ffb86b] border border-[#ffb86b]/30">
-                      {(site.cpuAssemblyLines || []).length} Lines • Online: {cpuAssyOnlineDL} DL
+                      {(site.cpuAssemblyLines || []).length} Lines • Online: {cpuAssyOnlineDL} DL • Offline: {cpuAssyLineOfflineDL} DL • IDL: {cpuAssyLineIDL} IDL
                     </span>
                   ) : (
                     <span className="font-['JetBrains_Mono'] text-[11px] font-bold px-2 py-0.5 rounded bg-[#ffb86b]/15 text-[#ffb86b] border border-[#ffb86b]/30">
-                      {(site.rackAssemblyLines || []).length} Lines • Online: {rackAssyOnlineDL} DL
+                      {(site.rackAssemblyLines || []).length} Lines • Online: {rackAssyOnlineDL} DL • Offline: {rackAssyLineOfflineDL} DL • IDL: {rackAssyLineIDL} IDL
                     </span>
                   )}
                   <span className="hidden md:inline text-[11px] font-['JetBrains_Mono'] text-[#d7c3b2]/60">
@@ -2091,8 +2644,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                         <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
                           PACKING (DL × SHIFT)
                         </th>
-                        <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#ffb86b]">
-                          TOTAL LINE DL
+                        <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#ffb86b]">
+                          TOTAL LINE ONLINE DL
+                        </th>
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#f59e0b]">
+                          OFFLINE DL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            Offline STD DL/SHIFT × Shift
+                          </span>
+                        </th>
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#5de6ff]">
+                          System IDL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            System STD IDL/SHIFT × Shift
+                          </span>
                         </th>
                         <th className="p-3 border-b border-[#524437]/40 text-center w-14">ACTION</th>
                       </tr>
@@ -2100,7 +2665,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     <tbody>
                       {(site.cpuAssemblyLines || []).length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                          <td colSpan={8} className="p-6 text-center text-[#d7c3b2]/50 italic">
                             No CPU Assembly lines configured. Click "ADD CPU LINE" to create.
                           </td>
                         </tr>
@@ -2113,6 +2678,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             (line.assyDL || 0) * assyShifts +
                             (line.testDL || 0) * testShifts +
                             (line.packDL || 0) * packShifts;
+                          const fallbackOfflineShift = Math.max(assyShifts, testShifts, packShifts);
+                          const offlineStdPerShift = line.offlineDL ?? 0;
+                          const offlineShiftCount =
+                            typeof line.offlineShift === 'number' ? line.offlineShift : fallbackOfflineShift;
+                          const lineOfflineTotal = offlineStdPerShift * offlineShiftCount;
+                          const idlStdPerShift = line.idl ?? 0;
+                          const idlShiftCount =
+                            typeof line.idlShift === 'number' ? line.idlShift : fallbackOfflineShift;
+                          const lineIdlTotal = idlStdPerShift * idlShiftCount;
 
                           return (
                             <tr
@@ -2246,6 +2820,124 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                                 {lineTotal} DL
                               </td>
 
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={offlineStdPerShift}
+                                    onChange={(e) =>
+                                      handleUpdateCpuAssemblyLine(
+                                        line.id,
+                                        'offlineDL',
+                                        Math.max(0, Number(e.target.value))
+                                      )
+                                    }
+                                    className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Offline STD DL / SHIFT'
+                                        : `Read-Only: Only ${site.code} IE can modify manpower`
+                                    }
+                                  />
+                                  <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={offlineShiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateCpuAssemblyLine(
+                                        line.id,
+                                        'offlineShift',
+                                        Number(e.target.value) as ShiftNumber
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Select Offline DL shifts (0 to 4)'
+                                        : `Read-Only: Only ${site.code} IE can change shifts`
+                                    }
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#f59e0b] min-w-[44px] text-right">
+                                    = {lineOfflineTotal} DL
+                                  </span>
+                                </div>
+                              </td>
+
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={idlStdPerShift}
+                                    onChange={(e) =>
+                                      handleUpdateCpuAssemblyLine(
+                                        line.id,
+                                        'idl',
+                                        Math.max(0, Number(e.target.value))
+                                      )
+                                    }
+                                    className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'ASSY STD IDL / SHIFT'
+                                        : `Read-Only: Only ${site.code} IE can modify manpower`
+                                    }
+                                  />
+                                  <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={idlShiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateCpuAssemblyLine(
+                                        line.id,
+                                        'idlShift',
+                                        Number(e.target.value) as ShiftNumber
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Select ASSY IDL shifts (0 to 4)'
+                                        : `Read-Only: Only ${site.code} IE can change shifts`
+                                    }
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#5de6ff] min-w-[46px] text-right">
+                                    = {lineIdlTotal} IDL
+                                  </span>
+                                </div>
+                              </td>
+
                               <td className="p-2.5 text-center">
                                 <button
                                   onClick={() => handleDeleteCpuAssemblyLine(line.id)}
@@ -2269,10 +2961,16 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       <tfoot className="bg-[#18181c] border-t border-[#524437]/40 font-['JetBrains_Mono'] text-xs">
                         <tr>
                           <td colSpan={4} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
-                            CPU Assembly Subtotal Online DL:
+                            CPU Assembly Subtotal:
                           </td>
                           <td className="p-2.5 text-right font-bold text-[#ffb86b] text-sm">
                             {cpuAssyOnlineDL} DL
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-[#f59e0b] text-sm">
+                            {cpuAssyLineOfflineDL} DL
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-[#5de6ff] text-sm">
+                            {cpuAssyLineIDL} IDL
                           </td>
                           <td></td>
                         </tr>
@@ -2306,8 +3004,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                         <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
                           PACKING (DL × SHIFT)
                         </th>
-                        <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#ffb86b]">
-                          TOTAL LINE DL
+                        <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#ffb86b]">
+                          TOTAL LINE ONLINE DL
+                        </th>
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#f59e0b]">
+                          OFFLINE DL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            Offline STD DL/SHIFT × Shift
+                          </span>
+                        </th>
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[230px] text-[#5de6ff]">
+                          ASSY IDL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            ASSY STD IDL/SHIFT × Shift
+                          </span>
                         </th>
                         <th className="p-3 border-b border-[#524437]/40 text-center w-14">ACTION</th>
                       </tr>
@@ -2315,7 +3025,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     <tbody>
                       {(site.rackAssemblyLines || []).length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                          <td colSpan={8} className="p-6 text-center text-[#d7c3b2]/50 italic">
                             No Rack Assembly lines configured. Click "ADD RACK LINE" to create.
                           </td>
                         </tr>
@@ -2328,6 +3038,15 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             (line.assyDL || 0) * assyShifts +
                             (line.testDL || 0) * testShifts +
                             (line.packDL || 0) * packShifts;
+                          const fallbackOfflineShift = Math.max(assyShifts, testShifts, packShifts);
+                          const offlineStdPerShift = line.offlineDL ?? 0;
+                          const offlineShiftCount =
+                            typeof line.offlineShift === 'number' ? line.offlineShift : fallbackOfflineShift;
+                          const lineOfflineTotal = offlineStdPerShift * offlineShiftCount;
+                          const idlStdPerShift = line.idl ?? 0;
+                          const idlShiftCount =
+                            typeof line.idlShift === 'number' ? line.idlShift : fallbackOfflineShift;
+                          const lineIdlTotal = idlStdPerShift * idlShiftCount;
 
                           return (
                             <tr
@@ -2461,6 +3180,124 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                                 {lineTotal} DL
                               </td>
 
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={offlineStdPerShift}
+                                    onChange={(e) =>
+                                      handleUpdateRackAssemblyLine(
+                                        line.id,
+                                        'offlineDL',
+                                        Math.max(0, Number(e.target.value))
+                                      )
+                                    }
+                                    className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Offline STD DL / SHIFT'
+                                        : `Read-Only: Only ${site.code} IE can modify manpower`
+                                    }
+                                  />
+                                  <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={offlineShiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateRackAssemblyLine(
+                                        line.id,
+                                        'offlineShift',
+                                        Number(e.target.value) as ShiftNumber
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Select Offline DL shifts (0 to 4)'
+                                        : `Read-Only: Only ${site.code} IE can change shifts`
+                                    }
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#f59e0b] min-w-[44px] text-right">
+                                    = {lineOfflineTotal} DL
+                                  </span>
+                                </div>
+                              </td>
+
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={idlStdPerShift}
+                                    onChange={(e) =>
+                                      handleUpdateRackAssemblyLine(
+                                        line.id,
+                                        'idl',
+                                        Math.max(0, Number(e.target.value))
+                                      )
+                                    }
+                                    className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'ASSY STD IDL / SHIFT'
+                                        : `Read-Only: Only ${site.code} IE can modify manpower`
+                                    }
+                                  />
+                                  <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={idlShiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateRackAssemblyLine(
+                                        line.id,
+                                        'idlShift',
+                                        Number(e.target.value) as ShiftNumber
+                                      )
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={
+                                      hasEditPermission
+                                        ? 'Select ASSY IDL shifts (0 to 4)'
+                                        : `Read-Only: Only ${site.code} IE can change shifts`
+                                    }
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#5de6ff] min-w-[46px] text-right">
+                                    = {lineIdlTotal} IDL
+                                  </span>
+                                </div>
+                              </td>
+
                               <td className="p-2.5 text-center">
                                 <button
                                   onClick={() => handleDeleteRackAssemblyLine(line.id)}
@@ -2484,10 +3321,16 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       <tfoot className="bg-[#18181c] border-t border-[#524437]/40 font-['JetBrains_Mono'] text-xs">
                         <tr>
                           <td colSpan={4} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
-                            Rack Assembly Subtotal Online DL:
+                            Rack Assembly Subtotal:
                           </td>
                           <td className="p-2.5 text-right font-bold text-[#ffb86b] text-sm">
                             {rackAssyOnlineDL} DL
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-[#f59e0b] text-sm">
+                            {rackAssyLineOfflineDL} DL
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-[#5de6ff] text-sm">
+                            {rackAssyLineIDL} IDL
                           </td>
                           <td></td>
                         </tr>
@@ -2536,7 +3379,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       )}
                     </div>
                     <div className="text-[11px] text-[#d7c3b2]/70 font-['JetBrains_Mono'] mt-0.5">
-                      DL Total: <strong className="text-[#e5e1e6]">{qcTotalDL}</strong> DL • IDL Total: <strong className="text-[#5de6ff]">{qcTotalIDL}</strong> IDL
+                      DL Total: <strong className="text-[#ffb86b]">{qcTotalDL}</strong> DL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(qcTotalAvgPerShift)}</strong>/S) • IDL Total: <strong className="text-[#5de6ff]">{qcTotalIDL}</strong> IDL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(qcTotalIdlAvgPerShift)}</strong>/S)
                     </div>
                   </div>
                 </div>
@@ -2603,20 +3446,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
                       <tr>
                         <th className="p-3 border-b border-[#524437]/40">QUALITY CONTROL STATION / FUNCTION NAME</th>
-                        <th className="p-3 border-b border-[#524437]/40 text-center w-36">
-                          SHIFTS
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
+                          DL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            Avg DL/Shift
+                          </span>
                         </th>
-                        <th className="p-3 border-b border-[#524437]/40 text-right w-40">
-                          STD DL / SHIFT
-                        </th>
-                        <th className="p-3 border-b border-[#524437]/40 text-right w-32 text-[#ffb86b]">
-                          TOTAL DL
-                        </th>
-                        <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#5de6ff]">
-                          INDIRECT LABOR (IDL)
+                        <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#5de6ff]">
+                          IDL
+                          <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                            Avg IDL/Shift
+                          </span>
                         </th>
                         <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#4edea3]">
-                          TOTAL (DL+IDL)
+                          TOTAL DL+IDL
                         </th>
                         <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
                       </tr>
@@ -2624,16 +3467,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                     <tbody className="divide-y divide-[#524437]/30 font-['JetBrains_Mono']">
                       {qcItems.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                          <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
                             No quality control stations configured. Click "ADD QC STATION" to add a new function.
                           </td>
                         </tr>
                       ) : (
                         qcItems.map((item, idx) => {
                           const shiftCount = typeof item.shift === 'number' ? item.shift : 1;
-                          const rowDL = Number(item.dl) || 0;
-                          const rowTotalDL = rowDL * shiftCount;
+                          const rowTotalDL = Number(item.dl) || 0;
+                          const rowAvgPerShift = shiftCount > 0 ? rowTotalDL / shiftCount : 0;
+                          const idlShiftCount = typeof item.idlShift === 'number' ? item.idlShift : 1;
                           const rowIDL = Number(item.idl) || 0;
+                          const rowIdlAvgPerShift = idlShiftCount > 0 ? rowIDL / idlShiftCount : 0;
                           const rowTotal = rowTotalDL + rowIDL;
 
                           return (
@@ -2654,55 +3499,91 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                                   title={hasEditPermission ? "Station Name" : `Read-Only: Requires ${site.code} IE permission`}
                                 />
                               </td>
-                              <td className="p-2.5 text-center">
-                                <select
-                                  disabled={!hasEditPermission}
-                                  value={shiftCount}
-                                  onChange={(e) =>
-                                    handleUpdateQcItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
-                                  }
-                                  className={`px-3 py-1.5 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none text-center ${
-                                    hasEditPermission
-                                      ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
-                                      : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
-                                  }`}
-                                  title={hasEditPermission ? "Select shifts" : `Read-Only: Only ${site.code} IE can change shifts`}
-                                >
-                                  <option value={0}>0 Shifts (Offline)</option>
-                                  <option value={1}>1 Shift</option>
-                                  <option value={2}>2 Shifts</option>
-                                  <option value={3}>3 Shifts</option>
-                                  <option value={4}>4 Shifts</option>
-                                </select>
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={rowTotalDL}
+                                    onChange={(e) => handleUpdateQcItem(item.id, 'dl', e.target.value)}
+                                    className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#ffb86b]/40 text-[#ffb86b] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                    }`}
+                                    title={hasEditPermission ? "Total DL for this QC station" : `Read-Only: Requires ${site.code} IE permission`}
+                                  />
+                                  <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={shiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateQcItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={hasEditPermission ? "Select shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span
+                                    className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                    title="Average DL per shift (Total DL ÷ Shift)"
+                                  >
+                                    Avg {formatAvgPerShift(rowAvgPerShift)}/S
+                                  </span>
+                                </div>
                               </td>
-                              <td className="p-2.5 text-right">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  disabled={!hasEditPermission}
-                                  value={item.dl}
-                                  onChange={(e) => handleUpdateQcItem(item.id, 'dl', e.target.value)}
-                                  className={`data-table-input font-bold text-[#e5e1e6] w-24 text-right font-['JetBrains_Mono'] ${
-                                    hasEditPermission ? 'focus:border-[#ffb86b]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
-                                  }`}
-                                  title={hasEditPermission ? "Standard DL per Shift" : `Read-Only: Requires ${site.code} IE permission`}
-                                />
-                              </td>
-                              <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
-                                {rowTotalDL} DL
-                              </td>
-                              <td className="p-2.5 text-right">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  disabled={!hasEditPermission}
-                                  value={item.idl}
-                                  onChange={(e) => handleUpdateQcItem(item.id, 'idl', e.target.value)}
-                                  className={`data-table-input font-bold text-[#5de6ff] w-24 text-right font-['JetBrains_Mono'] ${
-                                    hasEditPermission ? 'focus:border-[#5de6ff]' : 'cursor-not-allowed opacity-80'
-                                  }`}
-                                  title={hasEditPermission ? "Indirect Labor (IDL)" : `Read-Only: Requires ${site.code} IE permission`}
-                                />
+                              <td className="p-2.5">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    disabled={!hasEditPermission}
+                                    value={rowIDL}
+                                    onChange={(e) => handleUpdateQcItem(item.id, 'idl', e.target.value)}
+                                    className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#5de6ff]/40 text-[#5de6ff] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                    }`}
+                                    title={hasEditPermission ? "Total IDL for this QC station" : `Read-Only: Requires ${site.code} IE permission`}
+                                  />
+                                  <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                                  <select
+                                    disabled={!hasEditPermission}
+                                    value={idlShiftCount}
+                                    onChange={(e) =>
+                                      handleUpdateQcItem(item.id, 'idlShift', Number(e.target.value) as ShiftNumber)
+                                    }
+                                    className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                      hasEditPermission
+                                        ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                        : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                    }`}
+                                    title={hasEditPermission ? "Select IDL shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                                  >
+                                    <option value={0}>0S</option>
+                                    <option value={1}>1S</option>
+                                    <option value={2}>2S</option>
+                                    <option value={3}>3S</option>
+                                    <option value={4}>4S</option>
+                                  </select>
+                                  <span
+                                    className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                    title="Average IDL per shift (Total IDL ÷ Shift)"
+                                  >
+                                    Avg {formatAvgPerShift(rowIdlAvgPerShift)}/S
+                                  </span>
+                                </div>
                               </td>
                               <td className="p-2.5 text-right font-bold text-[#4edea3] text-sm">
                                 {rowTotal} <span className="text-xs text-[#d7c3b2]/60 font-normal">HC</span>
@@ -2730,19 +3611,19 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       <tfoot className="bg-[#18181c] border-t border-[#524437]/50 font-['JetBrains_Mono'] text-xs font-semibold">
                         <tr>
                           <td className="p-3 text-[#d7c3b2]/80">
-                            Quality Control Subtotal ({qcItems.length} Stations):
+                            Quality Control Subtotal ({qcItems.length} Stations • {qcItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):
                           </td>
-                          <td className="p-3 text-center text-[#d7c3b2]/60 text-[11px]">
-                            {qcItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active
+                          <td className="p-3 text-center">
+                            <span className="text-[#ffb86b] font-bold text-sm">{qcTotalDL} DL</span>
+                            <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                              • Avg {formatAvgPerShift(qcTotalAvgPerShift)}/S
+                            </span>
                           </td>
-                          <td className="p-3 text-right text-[#d7c3b2]/70">
-                            {qcItems.reduce((s, it) => s + (Number(it.dl) || 0), 0)} / shift
-                          </td>
-                          <td className="p-3 text-right text-[#ffb86b] font-bold text-sm">
-                            {qcTotalDL} DL
-                          </td>
-                          <td className="p-3 text-right text-[#5de6ff] font-bold text-sm">
-                            {qcTotalIDL} IDL
+                          <td className="p-3 text-center">
+                            <span className="text-[#5de6ff] font-bold text-sm">{qcTotalIDL} IDL</span>
+                            <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                              • Avg {formatAvgPerShift(qcTotalIdlAvgPerShift)}/S
+                            </span>
                           </td>
                           <td className="p-3 text-right text-[#4edea3] font-bold text-sm">
                             {qcTotalDL + qcTotalIDL} HC
@@ -2758,9 +3639,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
           )}
 
           {/* ========================================================================= */}
-          {/* Section 3-5: SUPPORT DEPARTMENTS (Trouble Shooting, Warehouse, Other)    */}
+          {/* Section 3-6: SUPPORT DEPARTMENTS (TS, Warehouse, Engineering, Other)       */}
           {/* ========================================================================= */}
-          {(activeDeptTab === 'all' || activeDeptTab === 'ts' || activeDeptTab === 'wh' || activeDeptTab === 'other') && (
+          {(activeDeptTab === 'all' || activeDeptTab === 'ts' || activeDeptTab === 'wh' || activeDeptTab === 'eng' || activeDeptTab === 'other') && (
             <div className="bg-[#1C1D22] border border-[#524437]/60 rounded-xl p-4 sm:p-5 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#524437]/40">
                 <div className="flex items-center gap-3">
@@ -2772,28 +3653,29 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       SUPPORT DEPARTMENTS MAINTENANCE
                     </h4>
                     <p className="text-xs text-[#d7c3b2]/70 font-['Inter']">
-                      Trouble Shooting • Warehouse Logistics • Other Support
+                      Trouble Shooting • Warehouse Logistics • Engineering • Other Support
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-['JetBrains_Mono'] px-2.5 py-1 rounded bg-[#131316] text-[#d7c3b2]/90 border border-[#524437]/40">
-                    Support Total: <strong className="text-[#ffb86b]">{tsTotalDL + whTotalDL + otherTotalDL} DL</strong> • <strong className="text-[#5de6ff]">{tsTotalIDL + whTotalIDL + otherTotalIDL} IDL</strong>
+                    Support Total: <strong className="text-[#ffb86b]">{tsTotalDL + whTotalDL + engTotalDL + otherTotalDL} DL</strong> • <strong className="text-[#5de6ff]">{tsTotalIDL + whTotalIDL + engTotalIDL + otherTotalIDL} IDL</strong>
                   </span>
                   <button
                     onClick={() => {
-                      const allOpen = tsOpen && whOpen && otherSupportOpen;
+                      const allOpen = tsOpen && whOpen && engOpen && otherSupportOpen;
                       setTsOpen(!allOpen);
                       setWhOpen(!allOpen);
+                      setEngOpen(!allOpen);
                       setOtherSupportOpen(!allOpen);
                     }}
                     className="text-xs font-['JetBrains_Mono'] px-2.5 py-1 rounded bg-[#131316] hover:bg-[#201f23] text-[#d7c3b2] hover:text-[#ffb86b] border border-[#524437]/40 transition-colors flex items-center gap-1 cursor-pointer"
-                    title={tsOpen && whOpen && otherSupportOpen ? "Collapse All Support Departments" : "Expand All Support Departments"}
+                    title={tsOpen && whOpen && engOpen && otherSupportOpen ? "Collapse All Support Departments" : "Expand All Support Departments"}
                   >
                     <span className="material-symbols-outlined text-sm">
-                      {tsOpen && whOpen && otherSupportOpen ? 'unfold_less' : 'unfold_more'}
+                      {tsOpen && whOpen && engOpen && otherSupportOpen ? 'unfold_less' : 'unfold_more'}
                     </span>
-                    <span>{tsOpen && whOpen && otherSupportOpen ? 'Collapse All' : 'Expand All'}</span>
+                    <span>{tsOpen && whOpen && engOpen && otherSupportOpen ? 'Collapse All' : 'Expand All'}</span>
                   </button>
                 </div>
               </div>
@@ -2826,7 +3708,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             )}
                           </div>
                           <div className="text-[11px] text-[#d7c3b2]/70 font-['JetBrains_Mono'] mt-0.5">
-                            DL Total: <strong className="text-[#e5e1e6]">{tsTotalDL}</strong> DL • IDL Total: <strong className="text-[#5de6ff]">{tsTotalIDL}</strong> IDL
+                            DL Total: <strong className="text-[#ffb86b]">{tsTotalDL}</strong> DL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(tsTotalAvgPerShift)}</strong>/S) • IDL Total: <strong className="text-[#5de6ff]">{tsTotalIDL}</strong> IDL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(tsTotalIdlAvgPerShift)}</strong>/S)
                           </div>
                         </div>
                       </div>
@@ -2893,20 +3775,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
                             <tr>
                               <th className="p-3 border-b border-[#524437]/40">TROUBLE SHOOTING FUNCTION / STATION NAME</th>
-                              <th className="p-3 border-b border-[#524437]/40 text-center w-36">
-                                SHIFTS
+                              <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
+                                DL
+                                <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                                  Avg DL/Shift
+                                </span>
                               </th>
-                              <th className="p-3 border-b border-[#524437]/40 text-right w-40">
-                                STD DL / SHIFT
-                              </th>
-                              <th className="p-3 border-b border-[#524437]/40 text-right w-32 text-[#ffb86b]">
-                                TOTAL DL
-                              </th>
-                              <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#5de6ff]">
-                                INDIRECT LABOR (IDL)
+                              <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#5de6ff]">
+                                IDL
+                                <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                                  Avg IDL/Shift
+                                </span>
                               </th>
                               <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#4edea3]">
-                                TOTAL (DL+IDL)
+                                TOTAL DL+IDL
                               </th>
                               <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
                             </tr>
@@ -2914,16 +3796,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                           <tbody className="divide-y divide-[#524437]/30 font-['JetBrains_Mono']">
                             {troubleshootingItems.length === 0 ? (
                               <tr>
-                                <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                                <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
                                   No trouble shooting stations configured. Click "ADD TROUBLE SHOOTING ITEM" to add a new function.
                                 </td>
                               </tr>
                             ) : (
                               troubleshootingItems.map((item, idx) => {
                                 const shiftCount = typeof item.shift === 'number' ? item.shift : 1;
-                                const rowDL = Number(item.dl) || 0;
-                                const rowTotalDL = rowDL * shiftCount;
+                                const rowTotalDL = Number(item.dl) || 0;
+                                const rowAvgPerShift = shiftCount > 0 ? rowTotalDL / shiftCount : 0;
+                                const idlShiftCount = typeof item.idlShift === 'number' ? item.idlShift : 1;
                                 const rowIDL = Number(item.idl) || 0;
+                                const rowIdlAvgPerShift = idlShiftCount > 0 ? rowIDL / idlShiftCount : 0;
                                 const rowTotal = rowTotalDL + rowIDL;
 
                                 return (
@@ -2943,58 +3827,90 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                                         }`}
                                       />
                                     </td>
-                                    <td className="p-2.5 text-center">
-                                      <select
-                                        disabled={!hasEditPermission}
-                                        value={shiftCount}
-                                        onChange={(e) =>
-                                          handleUpdateTroubleshootingItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
-                                        }
-                                        className={`px-3 py-1.5 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none text-center ${
-                                          hasEditPermission
-                                            ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
-                                            : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
-                                        }`}
-                                        title={hasEditPermission ? "Select shifts" : `Read-Only: Only ${site.code} IE can change shifts`}
-                                      >
-                                        <option value={0}>0 Shifts (Offline)</option>
-                                        <option value={1}>1 Shift</option>
-                                        <option value={2}>2 Shifts</option>
-                                        <option value={3}>3 Shifts</option>
-                                        <option value={4}>4 Shifts</option>
-                                      </select>
-                                    </td>
-                                    <td className="p-2.5 text-right">
-                                      <div className="flex items-center justify-end gap-1.5">
+                                    <td className="p-2.5">
+                                      <div className="flex items-center justify-center gap-1.5">
                                         <input
                                           type="number"
                                           min={0}
                                           disabled={!hasEditPermission}
-                                          value={item.dl}
+                                          value={rowTotalDL}
                                           onChange={(e) => handleUpdateTroubleshootingItem(item.id, 'dl', e.target.value)}
-                                          className={`data-table-input text-right font-bold font-['JetBrains_Mono'] w-24 ${
-                                            hasEditPermission ? 'text-[#e5e1e6] focus:border-[#ffb86b]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                          className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                            hasEditPermission
+                                              ? 'bg-[#201f23] border border-[#ffb86b]/40 text-[#ffb86b] focus:border-[#ffb86b]'
+                                              : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                           }`}
+                                          title={hasEditPermission ? "Total DL for this station" : `Read-Only: Requires ${site.code} IE permission`}
                                         />
-                                        <span className="text-[11px] text-[#d7c3b2]/60">DL</span>
+                                        <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                                        <select
+                                          disabled={!hasEditPermission}
+                                          value={shiftCount}
+                                          onChange={(e) =>
+                                            handleUpdateTroubleshootingItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                          }
+                                          className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                            hasEditPermission
+                                              ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                              : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                          }`}
+                                          title={hasEditPermission ? "Select shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                                        >
+                                          <option value={0}>0S</option>
+                                          <option value={1}>1S</option>
+                                          <option value={2}>2S</option>
+                                          <option value={3}>3S</option>
+                                          <option value={4}>4S</option>
+                                        </select>
+                                        <span
+                                          className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                          title="Average DL per shift (Total DL ÷ Shift)"
+                                        >
+                                          Avg {formatAvgPerShift(rowAvgPerShift)}/S
+                                        </span>
                                       </div>
                                     </td>
-                                    <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
-                                      {rowTotalDL} DL
-                                    </td>
-                                    <td className="p-2.5 text-right">
-                                      <div className="flex items-center justify-end gap-1.5">
+                                    <td className="p-2.5">
+                                      <div className="flex items-center justify-center gap-1.5">
                                         <input
                                           type="number"
                                           min={0}
                                           disabled={!hasEditPermission}
-                                          value={item.idl}
+                                          value={rowIDL}
                                           onChange={(e) => handleUpdateTroubleshootingItem(item.id, 'idl', e.target.value)}
-                                          className={`data-table-input text-right font-bold font-['JetBrains_Mono'] text-[#5de6ff] w-24 ${
-                                            hasEditPermission ? 'focus:border-[#5de6ff]' : 'cursor-not-allowed opacity-80'
+                                          className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                            hasEditPermission
+                                              ? 'bg-[#201f23] border border-[#5de6ff]/40 text-[#5de6ff] focus:border-[#5de6ff]'
+                                              : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                           }`}
+                                          title={hasEditPermission ? "Total IDL for this station" : `Read-Only: Requires ${site.code} IE permission`}
                                         />
-                                        <span className="text-[11px] text-[#5de6ff]/70">IDL</span>
+                                        <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                                        <select
+                                          disabled={!hasEditPermission}
+                                          value={idlShiftCount}
+                                          onChange={(e) =>
+                                            handleUpdateTroubleshootingItem(item.id, 'idlShift', Number(e.target.value) as ShiftNumber)
+                                          }
+                                          className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                            hasEditPermission
+                                              ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                              : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                          }`}
+                                          title={hasEditPermission ? "Select IDL shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                                        >
+                                          <option value={0}>0S</option>
+                                          <option value={1}>1S</option>
+                                          <option value={2}>2S</option>
+                                          <option value={3}>3S</option>
+                                          <option value={4}>4S</option>
+                                        </select>
+                                        <span
+                                          className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                          title="Average IDL per shift (Total IDL ÷ Shift)"
+                                        >
+                                          Avg {formatAvgPerShift(rowIdlAvgPerShift)}/S
+                                        </span>
                                       </div>
                                     </td>
                                     <td className="p-2.5 text-right font-bold text-sm text-[#4edea3]">
@@ -3030,19 +3946,19 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             <tr>
                               <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                                 <span className="material-symbols-outlined text-sm">summarize</span>
-                                <span>Trouble Shooting Total Standard Manpower:</span>
+                                <span>Trouble Shooting Subtotal ({troubleshootingItems.length} Functions • {troubleshootingItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):</span>
                               </td>
-                              <td className="p-3 text-center text-[#d7c3b2]/60 text-[11px]">
-                                {troubleshootingItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active
+                              <td className="p-3 text-center">
+                                <span className="text-[#ffb86b] font-bold text-sm">{tsTotalDL} DL</span>
+                                <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                                  • Avg {formatAvgPerShift(tsTotalAvgPerShift)}/S
+                                </span>
                               </td>
-                              <td className="p-3 text-right text-[#d7c3b2]/70">
-                                {troubleshootingItems.reduce((s, it) => s + (Number(it.dl) || 0), 0)} <span className="text-[10px] font-normal">/ shift</span>
-                              </td>
-                              <td className="p-3 text-right text-[#ffb86b] font-bold">
-                                {tsTotalDL} <span className="text-[10px] font-normal">DL</span>
-                              </td>
-                              <td className="p-3 text-right text-[#5de6ff]">
-                                {tsTotalIDL} <span className="text-[10px] text-[#5de6ff]/70 font-normal">IDL</span>
+                              <td className="p-3 text-center">
+                                <span className="text-[#5de6ff] font-bold text-sm">{tsTotalIDL} IDL</span>
+                                <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                                  • Avg {formatAvgPerShift(tsTotalIdlAvgPerShift)}/S
+                                </span>
                               </td>
                               <td className="p-3 text-right text-[#4edea3] text-sm font-extrabold">
                                 {tsTotalDL + tsTotalIDL} <span className="text-[10px] text-[#4edea3]/80 font-normal">HC</span>
@@ -3085,7 +4001,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   )}
                 </div>
                 <div className="text-[11px] text-[#d7c3b2]/70 font-['JetBrains_Mono'] mt-0.5">
-                  DL Total: <strong className="text-[#e5e1e6]">{whTotalDL}</strong> DL • IDL Total: <strong className="text-[#5de6ff]">{whTotalIDL}</strong> IDL
+                  DL Total: <strong className="text-[#ffb86b]">{whTotalDL}</strong> DL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(whTotalAvgPerShift)}</strong>/S) • IDL Total: <strong className="text-[#5de6ff]">{whTotalIDL}</strong> IDL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(whTotalIdlAvgPerShift)}</strong>/S)
                 </div>
               </div>
             </div>
@@ -3152,20 +4068,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="p-3 border-b border-[#524437]/40">WAREHOUSE FUNCTION / LINE NAME</th>
-                    <th className="p-3 border-b border-[#524437]/40 text-center w-36">
-                      SHIFTS
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
+                      DL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg DL/Shift
+                      </span>
                     </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-40">
-                      STD DL / SHIFT
-                    </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-32 text-[#ffb86b]">
-                      TOTAL DL
-                    </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#5de6ff]">
-                      INDIRECT LABOR (IDL)
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#5de6ff]">
+                      IDL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg IDL/Shift
+                      </span>
                     </th>
                     <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#4edea3]">
-                      TOTAL (DL+IDL)
+                      TOTAL DL+IDL
                     </th>
                     <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
                   </tr>
@@ -3173,16 +4089,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 <tbody className="divide-y divide-[#524437]/30 font-['JetBrains_Mono']">
                   {warehouseItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                      <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
                         No warehouse functions configured. Click "ADD WAREHOUSE ITEM" to add a new function.
                       </td>
                     </tr>
                   ) : (
                     warehouseItems.map((item, idx) => {
                       const shiftCount = typeof item.shift === 'number' ? item.shift : 1;
-                      const rowDL = Number(item.dl) || 0;
-                      const rowTotalDL = rowDL * shiftCount;
+                      const rowTotalDL = Number(item.dl) || 0;
+                      const rowAvgPerShift = shiftCount > 0 ? rowTotalDL / shiftCount : 0;
+                      const idlShiftCount = typeof item.idlShift === 'number' ? item.idlShift : 1;
                       const rowIDL = Number(item.idl) || 0;
+                      const rowIdlAvgPerShift = idlShiftCount > 0 ? rowIDL / idlShiftCount : 0;
                       const rowTotal = rowTotalDL + rowIDL;
 
                       return (
@@ -3202,58 +4120,90 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                               }`}
                             />
                           </td>
-                          <td className="p-2.5 text-center">
-                            <select
-                              disabled={!hasEditPermission}
-                              value={shiftCount}
-                              onChange={(e) =>
-                                handleUpdateWarehouseItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
-                              }
-                              className={`px-3 py-1.5 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none text-center ${
-                                hasEditPermission
-                                  ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
-                                  : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
-                              }`}
-                              title={hasEditPermission ? "Select shifts" : `Read-Only: Only ${site.code} IE can change shifts`}
-                            >
-                              <option value={0}>0 Shifts (Offline)</option>
-                              <option value={1}>1 Shift</option>
-                              <option value={2}>2 Shifts</option>
-                              <option value={3}>3 Shifts</option>
-                              <option value={4}>4 Shifts</option>
-                            </select>
-                          </td>
-                          <td className="p-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
                               <input
                                 type="number"
                                 min={0}
                                 disabled={!hasEditPermission}
-                                value={item.dl}
+                                value={rowTotalDL}
                                 onChange={(e) => handleUpdateWarehouseItem(item.id, 'dl', e.target.value)}
-                                className={`data-table-input text-right font-bold font-['JetBrains_Mono'] w-24 ${
-                                  hasEditPermission ? 'text-[#e5e1e6] focus:border-[#ffb86b]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#ffb86b]/40 text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                 }`}
+                                title={hasEditPermission ? "Total DL for this function" : `Read-Only: Requires ${site.code} IE permission`}
                               />
-                              <span className="text-[11px] text-[#d7c3b2]/60">DL</span>
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={shiftCount}
+                                onChange={(e) =>
+                                  handleUpdateWarehouseItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average DL per shift (Total DL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowAvgPerShift)}/S
+                              </span>
                             </div>
                           </td>
-                          <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
-                            {rowTotalDL} DL
-                          </td>
-                          <td className="p-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
                               <input
                                 type="number"
                                 min={0}
                                 disabled={!hasEditPermission}
-                                value={item.idl}
+                                value={rowIDL}
                                 onChange={(e) => handleUpdateWarehouseItem(item.id, 'idl', e.target.value)}
-                                className={`data-table-input text-right font-bold font-['JetBrains_Mono'] text-[#5de6ff] w-24 ${
-                                  hasEditPermission ? 'focus:border-[#5de6ff]' : 'cursor-not-allowed opacity-80'
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#5de6ff]/40 text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                 }`}
+                                title={hasEditPermission ? "Total IDL for this function" : `Read-Only: Requires ${site.code} IE permission`}
                               />
-                              <span className="text-[11px] text-[#5de6ff]/70">IDL</span>
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={idlShiftCount}
+                                onChange={(e) =>
+                                  handleUpdateWarehouseItem(item.id, 'idlShift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select IDL shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average IDL per shift (Total IDL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowIdlAvgPerShift)}/S
+                              </span>
                             </div>
                           </td>
                           <td className="p-2.5 text-right font-bold text-sm text-[#4edea3]">
@@ -3289,22 +4239,317 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   <tr>
                     <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">summarize</span>
-                      <span>Warehouse Total Standard Manpower:</span>
+                      <span>Warehouse Subtotal ({warehouseItems.length} Functions • {warehouseItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):</span>
                     </td>
-                    <td className="p-3 text-center text-[#d7c3b2]/60 text-[11px]">
-                      {warehouseItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active
+                    <td className="p-3 text-center">
+                      <span className="text-[#ffb86b] font-bold text-sm">{whTotalDL} DL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(whTotalAvgPerShift)}/S
+                      </span>
                     </td>
-                    <td className="p-3 text-right text-[#d7c3b2]/70">
-                      {warehouseItems.reduce((s, it) => s + (Number(it.dl) || 0), 0)} <span className="text-[10px] font-normal">/ shift</span>
-                    </td>
-                    <td className="p-3 text-right text-[#ffb86b] font-bold">
-                      {whTotalDL} <span className="text-[10px] font-normal">DL</span>
-                    </td>
-                    <td className="p-3 text-right text-[#5de6ff]">
-                      {whTotalIDL} <span className="text-[10px] text-[#5de6ff]/70 font-normal">IDL</span>
+                    <td className="p-3 text-center">
+                      <span className="text-[#5de6ff] font-bold text-sm">{whTotalIDL} IDL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(whTotalIdlAvgPerShift)}/S
+                      </span>
                     </td>
                     <td className="p-3 text-right text-[#4edea3] text-sm font-extrabold">
                       {whTotalDL + whTotalIDL} <span className="text-[10px] text-[#4edea3]/80 font-normal">HC</span>
+                    </td>
+                    <td className="p-3 text-center text-[#d7c3b2]/50 text-[10px]">
+                      SYNCED
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Engineering */}
+      {(activeDeptTab === 'all' || activeDeptTab === 'eng') && (
+        <div id="segment-engineering" className="bg-[#131316] border border-[#524437]/50 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#524437]/30">
+            <div
+              onClick={() => setEngOpen(!engOpen)}
+              className="flex items-center gap-2.5 cursor-pointer select-none group"
+              title={engOpen ? "Click to collapse Engineering" : "Click to expand Engineering"}
+            >
+              <span className="material-symbols-outlined text-[#ffb86b] text-xl group-hover:scale-110 transition-transform">
+                engineering
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-['Inter'] text-base font-semibold text-[#e5e1e6] group-hover:text-[#ffb86b] transition-colors">
+                    Engineering
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-['JetBrains_Mono'] font-bold bg-[#34d399]/15 text-[#34d399] border border-[#34d399]/30">
+                    {engineeringItems.length} Functions
+                  </span>
+                  {!engOpen && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-['JetBrains_Mono'] font-medium bg-[#ffb86b]/15 text-[#ffb86b] border border-[#ffb86b]/40">
+                      Collapsed
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#d7c3b2]/70 font-['JetBrains_Mono'] mt-0.5">
+                  DL Total: <strong className="text-[#ffb86b]">{engTotalDL}</strong> DL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(engTotalAvgPerShift)}</strong>/S) • IDL Total: <strong className="text-[#5de6ff]">{engTotalIDL}</strong> IDL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(engTotalIdlAvgPerShift)}</strong>/S)
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <CostCenterMultiPicker
+                id="input-engineering-cost-center"
+                departmentName="Engineering"
+                value={getSiteDepartmentCodes(site, 'Engineering')}
+                onChange={(val) =>
+                  onUpdateSite({
+                    ...site,
+                    engineering: {
+                      dlEntry: site.engineering?.dlEntry ?? 0,
+                      idlEntry: site.engineering?.idlEntry ?? 0,
+                      ...site.engineering,
+                      costCenter: val,
+                    },
+                  })
+                }
+                hrPresets={ENGINEERING_HR_PRESETS}
+                placeholder="e.g. DEPT-ENG-7601"
+                disabled={!hasEditPermission}
+              />
+
+              {engOpen && (
+                <button
+                  id="btn-add-engineering-item"
+                  onClick={handleAddEngineeringItem}
+                  disabled={!hasEditPermission}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-all text-xs font-['JetBrains_Mono'] font-bold ${
+                    hasEditPermission
+                      ? 'bg-[#ffb86b]/20 hover:bg-[#ffb86b]/30 text-[#ffb86b] border border-[#ffb86b]/50 cursor-pointer shadow-sm active:scale-95'
+                      : 'bg-[#17171a] text-[#d7c3b2]/40 border border-[#524437]/30 cursor-not-allowed opacity-60'
+                  }`}
+                  title={hasEditPermission ? "Add Engineering Item / Station" : `Read-Only: Only ${site.code} IE can add items`}
+                >
+                  <span className="material-symbols-outlined text-sm">{hasEditPermission ? 'add_circle' : 'lock'}</span>
+                  <span>ADD ENGINEERING ITEM</span>
+                </button>
+              )}
+
+              <button
+                id="btn-toggle-engineering"
+                onClick={() => setEngOpen(!engOpen)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#1f1e24] hover:bg-[#2a2930] text-[#d7c3b2] hover:text-[#ffb86b] transition-all border border-[#524437]/50 text-xs font-['JetBrains_Mono'] cursor-pointer shadow-sm active:scale-95"
+                title={engOpen ? "Collapse Engineering" : "Expand Engineering"}
+                aria-expanded={engOpen}
+              >
+                <span className="text-[11px] font-semibold">{engOpen ? 'Collapse' : 'Expand'}</span>
+                <span
+                  className={`material-symbols-outlined text-base transition-transform duration-200 block ${
+                    engOpen ? 'rotate-180' : ''
+                  }`}
+                >
+                  expand_more
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Engineering Functions Table */}
+          {engOpen && (
+            <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+              <table className="w-full text-left font-['Inter'] text-xs">
+                <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                  <tr>
+                    <th className="p-3 border-b border-[#524437]/40">ENGINEERING FUNCTION / STATION NAME</th>
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
+                      DL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg DL/Shift
+                      </span>
+                    </th>
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#5de6ff]">
+                      IDL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg IDL/Shift
+                      </span>
+                    </th>
+                    <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#4edea3]">
+                      TOTAL DL+IDL
+                    </th>
+                    <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#524437]/30 font-['JetBrains_Mono']">
+                  {engineeringItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                        No engineering stations configured. Click "ADD ENGINEERING ITEM" to add a new function.
+                      </td>
+                    </tr>
+                  ) : (
+                    engineeringItems.map((item, idx) => {
+                      const shiftCount = typeof item.shift === 'number' ? item.shift : 1;
+                      const rowTotalDL = Number(item.dl) || 0;
+                      const rowAvgPerShift = shiftCount > 0 ? rowTotalDL / shiftCount : 0;
+                      const idlShiftCount = typeof item.idlShift === 'number' ? item.idlShift : 1;
+                      const rowIDL = Number(item.idl) || 0;
+                      const rowIdlAvgPerShift = idlShiftCount > 0 ? rowIDL / idlShiftCount : 0;
+                      const rowTotal = rowTotalDL + rowIDL;
+
+                      return (
+                        <tr
+                          key={item.id || `eng-${idx}`}
+                          className="hover:bg-[#1c1b1f] transition-colors"
+                        >
+                          <td className="p-2.5">
+                            <input
+                              type="text"
+                              disabled={!hasEditPermission}
+                              value={item.name}
+                              placeholder="e.g. Equipment & Process Engineering, Test Automation"
+                              onChange={(e) => handleUpdateEngineeringItem(item.id, 'name', e.target.value)}
+                              className={`data-table-input data-table-input-left font-semibold font-['JetBrains_Mono'] w-full ${
+                                hasEditPermission ? 'text-[#e5e1e6] focus:border-[#ffb86b]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                              }`}
+                            />
+                          </td>
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={!hasEditPermission}
+                                value={rowTotalDL}
+                                onChange={(e) => handleUpdateEngineeringItem(item.id, 'dl', e.target.value)}
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#ffb86b]/40 text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                }`}
+                                title={hasEditPermission ? "Total DL for this station" : `Read-Only: Requires ${site.code} IE permission`}
+                              />
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={shiftCount}
+                                onChange={(e) =>
+                                  handleUpdateEngineeringItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average DL per shift (Total DL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowAvgPerShift)}/S
+                              </span>
+                            </div>
+                          </td>
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                disabled={!hasEditPermission}
+                                value={rowIDL}
+                                onChange={(e) => handleUpdateEngineeringItem(item.id, 'idl', e.target.value)}
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#5de6ff]/40 text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                }`}
+                                title={hasEditPermission ? "Total IDL for this station" : `Read-Only: Requires ${site.code} IE permission`}
+                              />
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={idlShiftCount}
+                                onChange={(e) =>
+                                  handleUpdateEngineeringItem(item.id, 'idlShift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select IDL shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average IDL per shift (Total IDL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowIdlAvgPerShift)}/S
+                              </span>
+                            </div>
+                          </td>
+                          <td className="p-2.5 text-right font-bold text-sm text-[#4edea3]">
+                            {rowTotal} <span className="text-xs text-[#d7c3b2]/60 font-normal">HC</span>
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <button
+                              disabled={!hasEditPermission || engineeringItems.length <= 1}
+                              onClick={() => handleDeleteEngineeringItem(item.id)}
+                              className={`p-1 rounded transition-colors ${
+                                hasEditPermission && engineeringItems.length > 1
+                                  ? 'text-[#ff6b6b]/80 hover:text-[#ff6b6b] hover:bg-[#ff6b6b]/15 cursor-pointer'
+                                  : 'text-[#d7c3b2]/30 cursor-not-allowed'
+                              }`}
+                              title={
+                                !hasEditPermission
+                                  ? 'Read-only mode'
+                                  : engineeringItems.length <= 1
+                                  ? 'At least one engineering station must remain'
+                                  : `Delete ${item.name}`
+                              }
+                            >
+                              <span className="material-symbols-outlined text-base">delete</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {/* Summary Footer */}
+                <tfoot className="bg-[#17181c] border-t-2 border-[#524437]/60 font-['JetBrains_Mono'] text-xs font-bold">
+                  <tr>
+                    <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-sm">summarize</span>
+                      <span>Engineering Subtotal ({engineeringItems.length} Functions • {engineeringItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):</span>
+                    </td>
+                    <td className="p-3 text-center">
+                      <span className="text-[#ffb86b] font-bold text-sm">{engTotalDL} DL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(engTotalAvgPerShift)}/S
+                      </span>
+                    </td>
+                    <td className="p-3 text-center">
+                      <span className="text-[#5de6ff] font-bold text-sm">{engTotalIDL} IDL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(engTotalIdlAvgPerShift)}/S
+                      </span>
+                    </td>
+                    <td className="p-3 text-right text-[#4edea3] text-sm font-extrabold">
+                      {engTotalDL + engTotalIDL} <span className="text-[10px] text-[#4edea3]/80 font-normal">HC</span>
                     </td>
                     <td className="p-3 text-center text-[#d7c3b2]/50 text-[10px]">
                       SYNCED
@@ -3344,7 +4589,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   )}
                 </div>
                 <div className="text-[11px] text-[#d7c3b2]/70 font-['JetBrains_Mono'] mt-0.5">
-                  DL Total: <strong className="text-[#e5e1e6]">{otherTotalDL}</strong> DL • IDL Total: <strong className="text-[#5de6ff]">{otherTotalIDL}</strong> IDL
+                  DL Total: <strong className="text-[#ffb86b]">{otherTotalDL}</strong> DL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(otherTotalAvgPerShift)}</strong>/S) • IDL Total: <strong className="text-[#5de6ff]">{otherTotalIDL}</strong> IDL (Avg <strong className="text-[#e5e1e6]">{formatAvgPerShift(otherTotalIdlAvgPerShift)}</strong>/S)
                 </div>
               </div>
             </div>
@@ -3411,20 +4656,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
                   <tr>
                     <th className="p-3 border-b border-[#524437]/40">OTHER SUPPORT FUNCTION / TEAM NAME</th>
-                    <th className="p-3 border-b border-[#524437]/40 text-center w-36">
-                      SHIFTS
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
+                      DL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg DL/Shift
+                      </span>
                     </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-40">
-                      STD DL / SHIFT
-                    </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-32 text-[#ffb86b]">
-                      TOTAL DL
-                    </th>
-                    <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#5de6ff]">
-                      INDIRECT LABOR (IDL)
+                    <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#5de6ff]">
+                      IDL
+                      <span className="block text-[9px] font-normal text-[#d7c3b2]/60 normal-case tracking-normal">
+                        Avg IDL/Shift
+                      </span>
                     </th>
                     <th className="p-3 border-b border-[#524437]/40 text-right w-36 text-[#4edea3]">
-                      TOTAL (DL+IDL)
+                      TOTAL DL+IDL
                     </th>
                     <th className="p-3 border-b border-[#524437]/40 text-center w-16">ACTION</th>
                   </tr>
@@ -3432,16 +4677,18 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 <tbody className="divide-y divide-[#524437]/30 font-['JetBrains_Mono']">
                   {otherSupportItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                      <td colSpan={5} className="p-6 text-center text-[#d7c3b2]/50 italic">
                         No other support teams configured. Click "ADD OTHER SUPPORT ITEM" to add a new function.
                       </td>
                     </tr>
                   ) : (
                     otherSupportItems.map((item, idx) => {
                       const shiftCount = typeof item.shift === 'number' ? item.shift : 1;
-                      const rowDL = Number(item.dl) || 0;
-                      const rowTotalDL = rowDL * shiftCount;
+                      const rowTotalDL = Number(item.dl) || 0;
+                      const rowAvgPerShift = shiftCount > 0 ? rowTotalDL / shiftCount : 0;
+                      const idlShiftCount = typeof item.idlShift === 'number' ? item.idlShift : 1;
                       const rowIDL = Number(item.idl) || 0;
+                      const rowIdlAvgPerShift = idlShiftCount > 0 ? rowIDL / idlShiftCount : 0;
                       const rowTotal = rowTotalDL + rowIDL;
 
                       return (
@@ -3461,58 +4708,90 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                               }`}
                             />
                           </td>
-                          <td className="p-2.5 text-center">
-                            <select
-                              disabled={!hasEditPermission}
-                              value={shiftCount}
-                              onChange={(e) =>
-                                handleUpdateOtherSupportItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
-                              }
-                              className={`px-3 py-1.5 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none text-center ${
-                                hasEditPermission
-                                  ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
-                                  : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
-                              }`}
-                              title={hasEditPermission ? "Select shifts" : `Read-Only: Only ${site.code} IE can change shifts`}
-                            >
-                              <option value={0}>0 Shifts (Offline)</option>
-                              <option value={1}>1 Shift</option>
-                              <option value={2}>2 Shifts</option>
-                              <option value={3}>3 Shifts</option>
-                              <option value={4}>4 Shifts</option>
-                            </select>
-                          </td>
-                          <td className="p-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
                               <input
                                 type="number"
                                 min={0}
                                 disabled={!hasEditPermission}
-                                value={item.dl}
+                                value={rowTotalDL}
                                 onChange={(e) => handleUpdateOtherSupportItem(item.id, 'dl', e.target.value)}
-                                className={`data-table-input text-right font-bold font-['JetBrains_Mono'] w-24 ${
-                                  hasEditPermission ? 'text-[#e5e1e6] focus:border-[#ffb86b]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#ffb86b]/40 text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                 }`}
+                                title={hasEditPermission ? "Total DL for this team" : `Read-Only: Requires ${site.code} IE permission`}
                               />
-                              <span className="text-[11px] text-[#d7c3b2]/60">DL</span>
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={shiftCount}
+                                onChange={(e) =>
+                                  handleUpdateOtherSupportItem(item.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average DL per shift (Total DL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowAvgPerShift)}/S
+                              </span>
                             </div>
                           </td>
-                          <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
-                            {rowTotalDL} DL
-                          </td>
-                          <td className="p-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="p-2.5">
+                            <div className="flex items-center justify-center gap-1.5">
                               <input
                                 type="number"
                                 min={0}
                                 disabled={!hasEditPermission}
-                                value={item.idl}
+                                value={rowIDL}
                                 onChange={(e) => handleUpdateOtherSupportItem(item.id, 'idl', e.target.value)}
-                                className={`data-table-input text-right font-bold font-['JetBrains_Mono'] text-[#5de6ff] w-24 ${
-                                  hasEditPermission ? 'focus:border-[#5de6ff]' : 'cursor-not-allowed opacity-80'
+                                className={`w-16 px-2 py-1 rounded text-right text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#5de6ff]/40 text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
                                 }`}
+                                title={hasEditPermission ? "Total IDL for this team" : `Read-Only: Requires ${site.code} IE permission`}
                               />
-                              <span className="text-[11px] text-[#5de6ff]/70">IDL</span>
+                              <span className="text-[11px] text-[#d7c3b2]/50 font-['JetBrains_Mono']">÷</span>
+                              <select
+                                disabled={!hasEditPermission}
+                                value={idlShiftCount}
+                                onChange={(e) =>
+                                  handleUpdateOtherSupportItem(item.id, 'idlShift', Number(e.target.value) as ShiftNumber)
+                                }
+                                className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                  hasEditPermission
+                                    ? 'bg-[#201f23] border border-[#524437] text-[#5de6ff] focus:border-[#5de6ff]'
+                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                }`}
+                                title={hasEditPermission ? "Select IDL shift coverage (0S to 4S)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                              >
+                                <option value={0}>0S</option>
+                                <option value={1}>1S</option>
+                                <option value={2}>2S</option>
+                                <option value={3}>3S</option>
+                                <option value={4}>4S</option>
+                              </select>
+                              <span
+                                className="text-[11px] font-['JetBrains_Mono'] font-bold text-[#e5e1e6] min-w-[78px] text-right"
+                                title="Average IDL per shift (Total IDL ÷ Shift)"
+                              >
+                                Avg {formatAvgPerShift(rowIdlAvgPerShift)}/S
+                              </span>
                             </div>
                           </td>
                           <td className="p-2.5 text-right font-bold text-sm text-[#4edea3]">
@@ -3548,19 +4827,19 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   <tr>
                     <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">summarize</span>
-                      <span>Other Support Total Standard Manpower:</span>
+                      <span>Other Support Subtotal ({otherSupportItems.length} Functions • {otherSupportItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):</span>
                     </td>
-                    <td className="p-3 text-center text-[#d7c3b2]/60 text-[11px]">
-                      {otherSupportItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active
+                    <td className="p-3 text-center">
+                      <span className="text-[#ffb86b] font-bold text-sm">{otherTotalDL} DL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(otherTotalAvgPerShift)}/S
+                      </span>
                     </td>
-                    <td className="p-3 text-right text-[#d7c3b2]/70">
-                      {otherSupportItems.reduce((s, it) => s + (Number(it.dl) || 0), 0)} <span className="text-[10px] font-normal">/ shift</span>
-                    </td>
-                    <td className="p-3 text-right text-[#ffb86b] font-bold">
-                      {otherTotalDL} <span className="text-[10px] font-normal">DL</span>
-                    </td>
-                    <td className="p-3 text-right text-[#5de6ff]">
-                      {otherTotalIDL} <span className="text-[10px] text-[#5de6ff]/70 font-normal">IDL</span>
+                    <td className="p-3 text-center">
+                      <span className="text-[#5de6ff] font-bold text-sm">{otherTotalIDL} IDL</span>
+                      <span className="text-[#d7c3b2]/70 ml-2 text-[11px]">
+                        • Avg {formatAvgPerShift(otherTotalIdlAvgPerShift)}/S
+                      </span>
                     </td>
                     <td className="p-3 text-right text-[#4edea3] text-sm font-extrabold">
                       {otherTotalDL + otherTotalIDL} <span className="text-[10px] text-[#4edea3]/80 font-normal">HC</span>

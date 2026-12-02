@@ -7,6 +7,7 @@ export type HrProcessType =
   | 'Quality'
   | 'Troubleshooting'
   | 'Warehouse'
+  | 'Engineering'
   | 'Other Support';
 
 export interface HrDepartmentCatalogEntry {
@@ -122,6 +123,12 @@ export const HR_DEPARTMENT_CATALOG: HrDepartmentCatalogEntry[] = [
   { deptCode: 'DEPT-WH-7405', label: 'Finished Goods & Shipping Center', department: 'Warehouse Logistics', processType: 'Warehouse', weight: 0.70, attendanceRate: '98.4%' },
   { deptCode: 'DEPT-WH-7408', label: 'Customs & Bonded Warehouse', department: 'Warehouse Logistics', processType: 'Warehouse', weight: 0.35, attendanceRate: '98.9%' },
 
+  // Engineering
+  { deptCode: 'DEPT-ENG-7601', label: 'Equipment & Process Engineering', department: 'Engineering', processType: 'Engineering', weight: 1.00, isDefault: true, attendanceRate: '98.5%' },
+  { deptCode: 'DEPT-ENG-7602', label: 'SMT & PCA Process Engineering', department: 'Engineering', processType: 'Engineering', weight: 0.65, attendanceRate: '98.2%' },
+  { deptCode: 'DEPT-ENG-7605', label: 'Test & Automation Engineering', department: 'Engineering', processType: 'Engineering', weight: 0.55, attendanceRate: '98.7%' },
+  { deptCode: 'DEPT-ENG-7608', label: 'Industrial Engineering (IE) & NPI', department: 'Engineering', processType: 'Engineering', weight: 0.45, attendanceRate: '98.9%' },
+
   // Other Support
   { deptCode: 'DEPT-OTH-7501', label: 'Plant Facility & Cleanroom Ops', department: 'Other Support', processType: 'Other Support', weight: 1.00, isDefault: true, attendanceRate: '99.0%' },
   { deptCode: 'DEPT-OTH-7502', label: 'EHS & Industrial Safety Dept', department: 'Other Support', processType: 'Other Support', weight: 0.45, attendanceRate: '99.5%' },
@@ -136,6 +143,7 @@ export const DEFAULT_DEPT_CODES_BY_PROCESS: Record<HrProcessType, string[]> = {
   Quality: ['DEPT-QC-7201', 'DEPT-QC-7210'],
   Troubleshooting: ['DEPT-TS-7301'],
   Warehouse: ['DEPT-WH-7401'],
+  Engineering: ['DEPT-ENG-7601'],
   'Other Support': ['DEPT-OTH-7501'],
 };
 
@@ -147,7 +155,7 @@ export function getHrPresetsForProcess(processType: HrProcessType): Array<{ code
 
 export function normalizeDepartmentCode(code: string): string {
   const trimmed = code.trim().toUpperCase();
-  if (/^CC-(SMT|PCA|SYS|QC|TS|WH|OTH)-/.test(trimmed)) {
+  if (/^CC-(SMT|PCA|SYS|QC|TS|WH|ENG|OTH)-/.test(trimmed)) {
     return trimmed.replace(/^CC-/, 'DEPT-');
   }
   return trimmed;
@@ -204,6 +212,10 @@ export function getSiteDepartmentCodes(site: SiteData, processType: HrProcessTyp
       return site.warehouse?.costCenter !== undefined
         ? parseDepartmentCodes(site.warehouse.costCenter)
         : DEFAULT_DEPT_CODES_BY_PROCESS.Warehouse;
+    case 'Engineering':
+      return site.engineering?.costCenter !== undefined
+        ? parseDepartmentCodes(site.engineering.costCenter)
+        : DEFAULT_DEPT_CODES_BY_PROCESS.Engineering;
     case 'Other Support':
       return site.otherSupport?.costCenter !== undefined
         ? parseDepartmentCodes(site.otherSupport.costCenter)
@@ -292,7 +304,7 @@ export function computePlantGapActionPlan(
       return `${prefix}TP05 (${sign}${g1} DL), TP08 (${sign}${g2} DL)`;
     }
 
-    if (process === 'Quality' || process === 'Troubleshooting') {
+    if (process === 'Quality' || process === 'Troubleshooting' || process === 'Engineering') {
       const g1 = Math.round(varianceDL * 0.6);
       const g2 = varianceDL - g1;
       return g2 !== 0
@@ -359,6 +371,7 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
   const qcApsDL = apsPlan.qcDL ?? ((site.qualityControl?.pqcDL || 0) + (site.qualityControl?.oqcStandardDL || 0));
   const tsApsDL = apsPlan.tsDL ?? (site.troubleShooting?.dlEntry || 0);
   const whApsDL = apsPlan.whDL ?? (site.warehouse?.logisticsDL || 0);
+  const engApsDL = apsPlan.engDL ?? (site.engineering?.dlEntry || 0);
   const osApsDL = apsPlan.otherSupportDL ?? (site.otherSupport?.dl || 0);
 
   const qcItems = site.qualityControl?.items;
@@ -382,15 +395,46 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
       ? whItems.reduce((s, it) => s + (Number(it.idl) || 0), 0)
       : site.warehouse?.adminIDL || 0;
 
+  const engItems = site.engineering?.items;
+  const engIDL =
+    engItems && engItems.length > 0
+      ? engItems.reduce((s, it) => s + (Number(it.idl) || 0), 0)
+      : site.engineering?.idlEntry || 0;
+
   const osItems = site.otherSupport?.items;
   const osIDL =
     osItems && osItems.length > 0
       ? osItems.reduce((s, it) => s + (Number(it.idl) || 0), 0)
       : site.otherSupport?.generalIDL || 0;
 
-  const smtIDL = site.smtIdl || 0;
-  const pcaIDL = site.pcaIdl || 0;
-  const sysIDL = site.assemblyIdl || 0;
+  const smtLineIdl = (site.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const pcaLineIdl = (site.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const calcAssyLineIdl = (lines?: typeof site.cpuAssemblyLines) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const smtIDL = (site.smtIdl || 0) + smtLineIdl;
+  const pcaIDL = (site.pcaIdl || 0) + pcaLineIdl;
+  const sysIDL =
+    (site.assemblyIdl || 0) +
+    calcAssyLineIdl(site.cpuAssemblyLines) +
+    calcAssyLineIdl(site.rackAssemblyLines);
 
   const processes: HrProcessType[] = [
     'SMT',
@@ -399,6 +443,7 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
     'Quality',
     'Troubleshooting',
     'Warehouse',
+    'Engineering',
     'Other Support',
   ];
 
@@ -409,6 +454,7 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
     Quality: qcApsDL,
     Troubleshooting: tsApsDL,
     Warehouse: whApsDL,
+    Engineering: engApsDL,
     'Other Support': osApsDL,
   };
 
@@ -419,6 +465,7 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
     Quality: qcIDL,
     Troubleshooting: tsIDL,
     Warehouse: whIDL,
+    Engineering: engIDL,
     'Other Support': osIDL,
   };
 
@@ -440,6 +487,7 @@ function resolveDeptBaseSplit(site: SiteData, apsPlan: MonthlyApsPlan, month: nu
     qcApsDL,
     tsApsDL,
     whApsDL > 0 ? Math.max(0, whApsDL + 1) : 0,
+    engApsDL,
     osApsDL,
   ];
   const targetPaidDL = site.actualHrDL && site.actualHrDL > 0
@@ -604,6 +652,7 @@ function getOrCreateRecordForCode(
     Quality: 'Quality Control',
     Troubleshooting: 'Troubleshooting',
     Warehouse: 'Warehouse Logistics',
+    Engineering: 'Engineering',
     'Other Support': 'Other Support',
   };
 
@@ -649,6 +698,7 @@ function querySinglePlantHrDatabase(
     { processType: 'Quality', department: 'Quality Control', defaultAttendance: '99.1%' },
     { processType: 'Troubleshooting', department: 'Troubleshooting', defaultAttendance: '97.5%' },
     { processType: 'Warehouse', department: 'Warehouse Logistics', defaultAttendance: '98.0%' },
+    { processType: 'Engineering', department: 'Engineering', defaultAttendance: '98.5%' },
     { processType: 'Other Support', department: 'Other Support', defaultAttendance: '99.0%' },
   ];
 
@@ -761,6 +811,7 @@ export function queryHrDatabaseBySite(
         'Quality',
         'Troubleshooting',
         'Warehouse',
+        'Engineering',
         'Other Support',
       ];
 
@@ -795,6 +846,8 @@ export function queryHrDatabaseBySite(
             ? apsPlan.tsDL ?? 0
             : proc === 'Warehouse'
             ? apsPlan.whDL ?? 0
+            : proc === 'Engineering'
+            ? apsPlan.engDL ?? 0
             : apsPlan.otherSupportDL ?? 0;
 
         const varianceDL = monthEndDL - apsDemandDL;

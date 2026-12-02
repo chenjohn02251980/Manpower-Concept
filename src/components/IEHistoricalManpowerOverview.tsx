@@ -37,9 +37,19 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
     const shiftCount = typeof l.shift === 'number' ? l.shift : 1;
     return acc + (l.onlineStdDL || 0) * shiftCount;
   }, 0);
-  const smtOfflineDL = site.smtOfflineDL || 0;
+  const smtLineOfflineDL = (site.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : lineShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const smtOfflineDL = (site.smtOfflineDL || 0) + smtLineOfflineDL;
   const smtTotalDL = smtOnlineDL + smtOfflineDL;
-  const smtIdl = site.smtIdl || 0;
+  const smtLineIdl = (site.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const smtIdl = (site.smtIdl || 0) + smtLineIdl;
   const smtTotal = smtTotalDL + smtIdl;
 
   const pcaOnlineDL = (site.pcaLines || []).reduce((acc, l) => {
@@ -53,9 +63,25 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
       (l.packingStdDL || 0) * packShifts
     );
   }, 0);
-  const pcaOfflineDL = site.pcaOfflineDL || 0;
+  const pcaLineOfflineDL = (site.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const pcaOfflineDL = (site.pcaOfflineDL || 0) + pcaLineOfflineDL;
   const pcaTotalDL = pcaOnlineDL + pcaOfflineDL;
-  const pcaIdl = site.pcaIdl || 0;
+  const pcaLineIdl = (site.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const pcaIdl = (site.pcaIdl || 0) + pcaLineIdl;
   const pcaTotal = pcaTotalDL + pcaIdl;
 
   const cpuAssyOnlineDL = (site.cpuAssemblyLines || []).reduce((acc, l) => {
@@ -81,9 +107,31 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
     );
   }, 0);
   const assyOnlineDL = cpuAssyOnlineDL + rackAssyOnlineDL;
-  const assyOfflineDL = site.assemblyOfflineDL || 0;
+  const calcAssyLineOffline = (lines?: typeof site.cpuAssemblyLines) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+      return acc + (l.offlineDL || 0) * offShift;
+    }, 0);
+  const assyLineOfflineDL =
+    calcAssyLineOffline(site.cpuAssemblyLines) + calcAssyLineOffline(site.rackAssemblyLines);
+  const assyOfflineDL = (site.assemblyOfflineDL || 0) + assyLineOfflineDL;
   const assyTotalDL = assyOnlineDL + assyOfflineDL;
-  const assyIdl = site.assemblyIdl || 0;
+  const calcAssyLineIdl = (lines?: typeof site.cpuAssemblyLines) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const assyLineIdl =
+    calcAssyLineIdl(site.cpuAssemblyLines) + calcAssyLineIdl(site.rackAssemblyLines);
+  const assyIdl = (site.assemblyIdl || 0) + assyLineIdl;
   const assyTotal = assyTotalDL + assyIdl;
 
   const mfgOnlineDL = smtOnlineDL + pcaOnlineDL + assyOnlineDL;
@@ -93,35 +141,79 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
   const mfgTotal = mfgTotalDL + mfgTotalIDL;
 
   // 2. Quality Control
-  const pqcDL = site.qualityControl?.pqcDL || 0;
+  const qcItems = site.qualityControl?.items;
+  const pqcDL =
+    qcItems && qcItems.length > 0
+      ? Number(qcItems[0]?.dl) || 0
+      : site.qualityControl?.pqcDL || 0;
   const pqcIdl =
-    site.qualityControl?.pqcIDL !== undefined
+    qcItems && qcItems.length > 0
+      ? Number(qcItems[0]?.idl) || 0
+      : site.qualityControl?.pqcIDL !== undefined
       ? site.qualityControl.pqcIDL
       : (site.qualityControl?.pqcDayShift || 0) + (site.qualityControl?.pqcNightShift || 0);
-  const oqcDL = site.qualityControl?.oqcStandardDL || 0;
-  const oqcIdl = site.qualityControl?.oqcIndirectIDL || 0;
+  const oqcDL =
+    qcItems && qcItems.length > 0
+      ? qcItems.slice(1).reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : site.qualityControl?.oqcStandardDL || 0;
+  const oqcIdl =
+    qcItems && qcItems.length > 0
+      ? qcItems.slice(1).reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : site.qualityControl?.oqcIndirectIDL || 0;
   const qcTotalDL = pqcDL + oqcDL;
   const qcTotalIDL = pqcIdl + oqcIdl;
   const qcTotal = qcTotalDL + qcTotalIDL;
 
   // 3. Trouble Shooting
-  const tsDL = site.troubleShooting?.dlEntry || 0;
-  const tsIDL = site.troubleShooting?.idlEntry || 0;
+  const tsItems = site.troubleShooting?.items;
+  const tsDL =
+    tsItems && tsItems.length > 0
+      ? tsItems.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : site.troubleShooting?.dlEntry || 0;
+  const tsIDL =
+    tsItems && tsItems.length > 0
+      ? tsItems.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : site.troubleShooting?.idlEntry || 0;
   const tsTotal = tsDL + tsIDL;
 
   // 4. Warehouse
-  const whDL = site.warehouse?.logisticsDL || 0;
-  const whIDL = site.warehouse?.adminIDL || 0;
+  const whItems = site.warehouse?.items;
+  const whDL =
+    whItems && whItems.length > 0
+      ? whItems.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : site.warehouse?.logisticsDL || 0;
+  const whIDL =
+    whItems && whItems.length > 0
+      ? whItems.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : site.warehouse?.adminIDL || 0;
   const whTotal = whDL + whIDL;
 
-  // 5. Other Support
-  const otherDL = site.otherSupport?.dl || 0;
-  const otherIDL = site.otherSupport?.generalIDL || 0;
+  // 5. Engineering
+  const engDL =
+    site.engineering?.items && site.engineering.items.length > 0
+      ? site.engineering.items.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : site.engineering?.dlEntry || 0;
+  const engIDL =
+    site.engineering?.items && site.engineering.items.length > 0
+      ? site.engineering.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : site.engineering?.idlEntry || 0;
+  const engTotal = engDL + engIDL;
+
+  // 6. Other Support
+  const osItems = site.otherSupport?.items;
+  const otherDL =
+    osItems && osItems.length > 0
+      ? osItems.reduce((acc, it) => acc + (Number(it.dl) || 0), 0)
+      : site.otherSupport?.dl || 0;
+  const otherIDL =
+    osItems && osItems.length > 0
+      ? osItems.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+      : site.otherSupport?.generalIDL || 0;
   const otherTotal = otherDL + otherIDL;
 
   // Grand Totals for Current 2026 Baseline
-  const currentTotalDL = mfgTotalDL + qcTotalDL + tsDL + whDL + otherDL;
-  const currentTotalIDL = mfgTotalIDL + qcTotalIDL + tsIDL + whIDL + otherIDL;
+  const currentTotalDL = mfgTotalDL + qcTotalDL + tsDL + whDL + engDL + otherDL;
+  const currentTotalIDL = mfgTotalIDL + qcTotalIDL + tsIDL + whIDL + engIDL + otherIDL;
   const currentGrandTotal = currentTotalDL + currentTotalIDL;
 
   const currentDlPercent = currentGrandTotal > 0 ? ((currentTotalDL / currentGrandTotal) * 100).toFixed(1) : '0.0';
@@ -220,6 +312,7 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
       const qcShare = currentGrandTotal > 0 ? qcTotal / currentGrandTotal : 0.08;
       const tsShare = currentGrandTotal > 0 ? tsTotal / currentGrandTotal : 0.04;
       const whShare = currentGrandTotal > 0 ? whTotal / currentGrandTotal : 0.04;
+      const engShare = currentGrandTotal > 0 ? engTotal / currentGrandTotal : 0;
       const otherShare = currentGrandTotal > 0 ? otherTotal / currentGrandTotal : 0.02;
 
       return {
@@ -238,12 +331,13 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
         qc: Math.round(total * qcShare),
         ts: Math.round(total * tsShare),
         wh: Math.round(total * whShare),
+        eng: Math.round(total * engShare),
         other: Math.round(total * otherShare),
         isPeak: m.monthNum === 8,
         isTrough: m.monthNum === 2,
       };
     });
-  }, [selectedYearObj, currentGrandTotal, mfgTotal, qcTotal, tsTotal, whTotal, otherTotal]);
+  }, [selectedYearObj, currentGrandTotal, mfgTotal, qcTotal, tsTotal, whTotal, engTotal, otherTotal]);
 
   // Key monthly metrics for the selected year
   const monthlyMetrics = useMemo(() => {
@@ -355,6 +449,27 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
         y2026: whTotal,
       },
       {
+        id: 'eng',
+        name: 'Engineering',
+        subItems: [
+          { name: 'Equipment & Process Eng DL', onlineDL: 0, offlineDL: engDL, dl: engDL, idl: 0, total: engDL },
+          { name: 'Automation & NPI Eng IDL', onlineDL: 0, offlineDL: 0, dl: 0, idl: engIDL, total: engIDL },
+        ],
+        onlineDL: 0,
+        offlineDL: engDL,
+        dl: engDL,
+        idl: engIDL,
+        total: engTotal,
+        share: currentGrandTotal > 0 ? ((engTotal / currentGrandTotal) * 100).toFixed(1) : '0.0',
+        ratio: engIDL > 0 ? `${(engDL / engIDL).toFixed(1)} : 1` : '-',
+        targetId: 'segment-engineering',
+        accentColor: '#34d399',
+        y2023: Math.round(engTotal * 0.88),
+        y2024: Math.round(engTotal * 0.93),
+        y2025: Math.round(engTotal * 0.97),
+        y2026: engTotal,
+      },
+      {
         id: 'other',
         name: 'Other (Plant Ops & Support)',
         subItems: [
@@ -384,6 +499,7 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
     pqcIdl, oqcDL, oqcIdl, qcTotalDL, qcTotalIDL, qcTotal,
     tsDL, tsIDL, tsTotal,
     whDL, whIDL, whTotal,
+    engDL, engIDL, engTotal,
     otherDL, otherIDL, otherTotal,
     currentGrandTotal,
   ]);
@@ -1425,6 +1541,7 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
                             <th className="p-2.5 text-right text-[#38bdf8] font-bold">Quality Control</th>
                             <th className="p-2.5 text-right text-[#a78bfa] font-bold">Trouble Shooting</th>
                             <th className="p-2.5 text-right text-[#f472b6] font-bold">Warehouse Logistic</th>
+                            <th className="p-2.5 text-right text-[#34d399] font-bold">Engineering</th>
                             <th className="p-2.5 text-right text-[#d7c3b2] font-bold">Other Logistics</th>
                             <th className="p-2.5 text-right font-black text-white">Monthly Total</th>
                           </tr>
@@ -1447,6 +1564,9 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
                               </td>
                               <td className="p-2.5 text-right font-bold text-[#f472b6]">
                                 {m.wh.toLocaleString()}
+                              </td>
+                              <td className="p-2.5 text-right font-bold text-[#34d399]">
+                                {m.eng.toLocaleString()}
                               </td>
                               <td className="p-2.5 text-right font-medium text-[#d7c3b2]">
                                 {m.other.toLocaleString()}
@@ -1616,7 +1736,7 @@ export const IEHistoricalManpowerOverview: React.FC<IEHistoricalManpowerOverview
                         {mfgOnlineDL}
                       </td>
                       <td className="py-3 px-3 text-right font-['JetBrains_Mono'] text-[#e5e1e6]">
-                        {mfgOfflineDL + qcTotalDL + tsDL + whDL}
+                        {mfgOfflineDL + qcTotalDL + tsDL + whDL + engDL + otherDL}
                       </td>
                       <td className="py-3 px-3 text-right font-['JetBrains_Mono'] font-black text-[#ffb86b] text-base">
                         {currentTotalDL.toLocaleString()}

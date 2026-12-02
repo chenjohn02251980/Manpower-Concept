@@ -82,7 +82,7 @@ export const FiveDepartmentMonthlyMaintenance: React.FC<FiveDepartmentMonthlyMai
   };
 
   const handleDirectEdit = (
-    dept: 'mfg' | 'qc' | 'ts' | 'wh' | 'other',
+    dept: 'mfg' | 'qc' | 'ts' | 'wh' | 'eng' | 'other',
     field: 'dl' | 'idl',
     value: number,
     targetMonth = selectedMonth
@@ -318,6 +318,9 @@ export const FiveDepartmentMonthlyMaintenance: React.FC<FiveDepartmentMonthlyMai
                       WAREHOUSE<br /><span className="text-[9px] font-normal text-[#d7c3b2]/70">DL / IDL</span>
                     </th>
                     <th className="p-2.5 border-b border-[#524437]/40 text-center">
+                      ENGINEERING<br /><span className="text-[9px] font-normal text-[#d7c3b2]/70">DL / IDL</span>
+                    </th>
+                    <th className="p-2.5 border-b border-[#524437]/40 text-center">
                       OTHER SUPPORT<br /><span className="text-[9px] font-normal text-[#d7c3b2]/70">IDL</span>
                     </th>
                     <th className="p-2.5 border-b border-[#524437]/40 text-right text-[#ffb86b]">Factory DL</th>
@@ -477,6 +480,38 @@ export const FiveDepartmentMonthlyMaintenance: React.FC<FiveDepartmentMonthlyMai
                                   : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-70'
                               }`}
                               title={hasEditPermission ? `M${m} WH IDL` : `Read-Only: Requires ${site.code} IE permission`}
+                            />
+                          </div>
+                        </td>
+                        {/* ENG */}
+                        <td className="p-2 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <input
+                              type="number"
+                              min="0"
+                              disabled={!hasEditPermission}
+                              value={row.engDL ?? 0}
+                              onChange={(e) => handleDirectEdit('eng', 'dl', Number(e.target.value), m)}
+                              className={`w-12 px-1 py-0.5 rounded text-center text-xs font-bold text-[#ffb86b] transition-colors ${
+                                hasEditPermission
+                                  ? 'bg-[#131316] border border-[#524437]/50'
+                                  : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-70'
+                              }`}
+                              title={hasEditPermission ? `M${m} ENG DL` : `Read-Only: Requires ${site.code} IE permission`}
+                            />
+                            <span className="text-[#524437]">/</span>
+                            <input
+                              type="number"
+                              min="0"
+                              disabled={!hasEditPermission}
+                              value={row.engIDL ?? 0}
+                              onChange={(e) => handleDirectEdit('eng', 'idl', Number(e.target.value), m)}
+                              className={`w-12 px-1 py-0.5 rounded text-center text-xs font-bold text-[#5de6ff] transition-colors ${
+                                hasEditPermission
+                                  ? 'bg-[#131316] border border-[#524437]/50'
+                                  : 'bg-[#17171a] border border-[#524437]/30 cursor-not-allowed opacity-70'
+                              }`}
+                              title={hasEditPermission ? `M${m} ENG IDL` : `Read-Only: Requires ${site.code} IE permission`}
                             />
                           </div>
                         </td>

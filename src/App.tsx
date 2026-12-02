@@ -111,9 +111,33 @@ export default function App() {
             }
             return String(val).replace(/CC-(SMT|PCA|SYS|QC|TS|WH|OTH)-/gi, 'DEPT-$1-');
           };
+          const migrateLineName = (lineName: string | undefined): string | undefined => {
+            if (!lineName) return lineName;
+            if (key === 'ime2_bu2') {
+              return lineName.replace(/^BU2-/i, 'IMX2-');
+            }
+            if (key === 'ime2_bu5_bu6') {
+              return lineName.replace(/^BU56-/i, 'IMX5-');
+            }
+            return lineName;
+          };
+          const migratedName =
+            key === 'ime2_bu2' && (!site.name || /^IM[EX]2\s*BU2$/i.test(site.name))
+              ? 'IMX2'
+              : key === 'ime2_bu5_bu6' && (!site.name || /^IM[EX]2\s*BU5\s*&?\s*BU6$/i.test(site.name))
+              ? 'IMX5'
+              : site.name ?? initSite.name;
+          const migratedCode =
+            key === 'ime2_bu2' && (!site.code || /^IM[EX]2-?BU2$/i.test(site.code))
+              ? 'IMX2'
+              : key === 'ime2_bu5_bu6' && (!site.code || /^IM[EX]2-?BU5\/6$/i.test(site.code))
+              ? 'IMX5'
+              : site.code ?? initSite.code;
           normalized[key] = {
             ...initSite,
             ...site,
+            name: migratedName,
+            code: migratedCode,
             smtCostCenter: migrateCodeField(site.smtCostCenter) ?? initSite.smtCostCenter,
             pcaCostCenter: migrateCodeField(site.pcaCostCenter) ?? initSite.pcaCostCenter,
             assemblyCostCenter: migrateCodeField(site.assemblyCostCenter) ?? initSite.assemblyCostCenter,
@@ -132,40 +156,76 @@ export default function App() {
             smtIdlShift: typeof site.smtIdlShift === 'number' ? site.smtIdlShift : (initSite.smtIdlShift ?? 2),
             pcaIdlShift: typeof site.pcaIdlShift === 'number' ? site.pcaIdlShift : (initSite.pcaIdlShift ?? 2),
             assemblyIdlShift: typeof site.assemblyIdlShift === 'number' ? site.assemblyIdlShift : (initSite.assemblyIdlShift ?? 2),
-            smtLines: (site.smtLines || initSite.smtLines).map((l: any, idx: number) => ({
-              ...l,
-              shift: typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1),
-            })),
-            pcaLines: (site.pcaLines || initSite.pcaLines).map((l: any, idx: number) => {
-              const baseShift = typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1);
+            smtLines: (site.smtLines || initSite.smtLines).map((l: any) => {
+              const lineShift = typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1);
               return {
                 ...l,
-                faShift: l.faShift ?? baseShift ?? 1,
-                testShift: l.testShift ?? baseShift ?? 1,
-                packingShift: l.packingShift ?? baseShift ?? 1,
+                name: migrateLineName(l.name) ?? l.name,
+                shift: lineShift,
+                offlineDL: l.offlineDL ?? 0,
+                offlineShift: typeof l.offlineShift === 'number' ? l.offlineShift : lineShift,
+                idl: l.idl ?? 0,
+                idlShift: typeof l.idlShift === 'number' ? l.idlShift : lineShift,
               };
             }),
-            cpuAssemblyLines: (site.cpuAssemblyLines || initSite.cpuAssemblyLines).map((l: any, idx: number) => {
+            pcaLines: (site.pcaLines || initSite.pcaLines).map((l: any) => {
               const baseShift = typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1);
+              const faShift = l.faShift ?? baseShift ?? 1;
+              const testShift = l.testShift ?? baseShift ?? 1;
+              const packingShift = l.packingShift ?? baseShift ?? 1;
+              const fallbackOfflineShift = Math.max(faShift, testShift, packingShift);
               return {
                 ...l,
-                assyShift: l.assyShift ?? baseShift ?? 1,
-                testShift: l.testShift ?? baseShift ?? 1,
-                packShift: l.packShift ?? baseShift ?? 1,
+                name: migrateLineName(l.name) ?? l.name,
+                faShift,
+                testShift,
+                packingShift,
+                offlineDL: l.offlineDL ?? 0,
+                offlineShift: typeof l.offlineShift === 'number' ? l.offlineShift : fallbackOfflineShift,
+                idl: l.idl ?? 0,
+                idlShift: typeof l.idlShift === 'number' ? l.idlShift : fallbackOfflineShift,
               };
             }),
-            rackAssemblyLines: (site.rackAssemblyLines || initSite.rackAssemblyLines || []).map((l: any, idx: number) => {
+            cpuAssemblyLines: (site.cpuAssemblyLines || initSite.cpuAssemblyLines).map((l: any) => {
               const baseShift = typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1);
+              const assyShift = l.assyShift ?? baseShift ?? 1;
+              const testShift = l.testShift ?? baseShift ?? 1;
+              const packShift = l.packShift ?? baseShift ?? 1;
+              const fallbackOfflineShift = Math.max(assyShift, testShift, packShift);
               return {
                 ...l,
-                assyShift: l.assyShift ?? baseShift ?? 1,
-                testShift: l.testShift ?? baseShift ?? 1,
-                packShift: l.packShift ?? baseShift ?? 1,
+                name: migrateLineName(l.name) ?? l.name,
+                assyShift,
+                testShift,
+                packShift,
+                offlineDL: l.offlineDL ?? 0,
+                offlineShift: typeof l.offlineShift === 'number' ? l.offlineShift : fallbackOfflineShift,
+                idl: l.idl ?? 0,
+                idlShift: typeof l.idlShift === 'number' ? l.idlShift : fallbackOfflineShift,
+              };
+            }),
+            rackAssemblyLines: (site.rackAssemblyLines || initSite.rackAssemblyLines || []).map((l: any) => {
+              const baseShift = typeof l.shift === 'number' ? l.shift : (l.shift === 'Night' ? 2 : 1);
+              const assyShift = l.assyShift ?? baseShift ?? 1;
+              const testShift = l.testShift ?? baseShift ?? 1;
+              const packShift = l.packShift ?? baseShift ?? 1;
+              const fallbackOfflineShift = Math.max(assyShift, testShift, packShift);
+              return {
+                ...l,
+                name: migrateLineName(l.name) ?? l.name,
+                assyShift,
+                testShift,
+                packShift,
+                offlineDL: l.offlineDL ?? 0,
+                offlineShift: typeof l.offlineShift === 'number' ? l.offlineShift : fallbackOfflineShift,
+                idl: l.idl ?? 0,
+                idlShift: typeof l.idlShift === 'number' ? l.idlShift : fallbackOfflineShift,
               };
             }),
             qualityControl: {
               ...initSite.qualityControl,
               ...(site.qualityControl || {}),
+              dlMode: 'total' as const,
               costCenter:
                 migrateCodeField(site.qualityControl?.costCenter) ??
                 initSite.qualityControl?.costCenter,
@@ -176,43 +236,110 @@ export default function App() {
                 site.qualityControl?.pqcIDL ??
                 ((site.qualityControl?.pqcDayShift || 0) + (site.qualityControl?.pqcNightShift || 0)),
               items: site.qualityControl?.items
-                ? site.qualityControl.items.map((it: any) => ({
-                    ...it,
-                    shift: typeof it.shift === 'number' ? it.shift : 1,
-                  }))
+                ? site.qualityControl.items.map((it: any) => {
+                    const shift = typeof it.shift === 'number' ? it.shift : 1;
+                    const idlShift = typeof it.idlShift === 'number' ? it.idlShift : 1;
+                    const dl =
+                      site.qualityControl?.dlMode === 'total'
+                        ? Number(it.dl) || 0
+                        : (Number(it.dl) || 0) * shift;
+                    return {
+                      ...it,
+                      shift,
+                      idlShift,
+                      dl,
+                    };
+                  })
                 : undefined,
             },
             troubleShooting: {
               ...initSite.troubleShooting,
               ...(site.troubleShooting || {}),
+              dlMode: 'total' as const,
               costCenter: migrateCodeField(site.troubleShooting?.costCenter) ?? initSite.troubleShooting?.costCenter,
               items: site.troubleShooting?.items
-                ? site.troubleShooting.items.map((it: any) => ({
-                    ...it,
-                    shift: typeof it.shift === 'number' ? it.shift : 1,
-                  }))
+                ? site.troubleShooting.items.map((it: any) => {
+                    const shift = typeof it.shift === 'number' ? it.shift : 1;
+                    const idlShift = typeof it.idlShift === 'number' ? it.idlShift : 1;
+                    const dl =
+                      site.troubleShooting?.dlMode === 'total'
+                        ? Number(it.dl) || 0
+                        : (Number(it.dl) || 0) * shift;
+                    return {
+                      ...it,
+                      shift,
+                      idlShift,
+                      dl,
+                    };
+                  })
                 : undefined,
             },
             warehouse: {
               ...initSite.warehouse,
               ...(site.warehouse || {}),
+              dlMode: 'total' as const,
               costCenter: migrateCodeField(site.warehouse?.costCenter) ?? initSite.warehouse?.costCenter,
               items: site.warehouse?.items
-                ? site.warehouse.items.map((it: any) => ({
-                    ...it,
-                    shift: typeof it.shift === 'number' ? it.shift : 1,
-                  }))
+                ? site.warehouse.items.map((it: any) => {
+                    const shift = typeof it.shift === 'number' ? it.shift : 1;
+                    const idlShift = typeof it.idlShift === 'number' ? it.idlShift : 1;
+                    const dl =
+                      site.warehouse?.dlMode === 'total'
+                        ? Number(it.dl) || 0
+                        : (Number(it.dl) || 0) * shift;
+                    return {
+                      ...it,
+                      shift,
+                      idlShift,
+                      dl,
+                    };
+                  })
+                : undefined,
+            },
+            engineering: {
+              ...initSite.engineering,
+              ...(site.engineering || {}),
+              dlMode: 'total' as const,
+              costCenter: migrateCodeField(site.engineering?.costCenter) ?? initSite.engineering?.costCenter,
+              dlEntry: site.engineering?.dlEntry ?? initSite.engineering?.dlEntry ?? 0,
+              idlEntry: site.engineering?.idlEntry ?? initSite.engineering?.idlEntry ?? 0,
+              items: site.engineering?.items
+                ? site.engineering.items.map((it: any) => {
+                    const shift = typeof it.shift === 'number' ? it.shift : 1;
+                    const idlShift = typeof it.idlShift === 'number' ? it.idlShift : 1;
+                    const dl =
+                      site.engineering?.dlMode === 'total'
+                        ? Number(it.dl) || 0
+                        : (Number(it.dl) || 0) * shift;
+                    return {
+                      ...it,
+                      shift,
+                      idlShift,
+                      dl,
+                    };
+                  })
                 : undefined,
             },
             otherSupport: {
               ...initSite.otherSupport,
               ...(site.otherSupport || {}),
+              dlMode: 'total' as const,
               costCenter: migrateCodeField(site.otherSupport?.costCenter) ?? initSite.otherSupport?.costCenter,
               items: site.otherSupport?.items
-                ? site.otherSupport.items.map((it: any) => ({
-                    ...it,
-                    shift: typeof it.shift === 'number' ? it.shift : 1,
-                  }))
+                ? site.otherSupport.items.map((it: any) => {
+                    const shift = typeof it.shift === 'number' ? it.shift : 1;
+                    const idlShift = typeof it.idlShift === 'number' ? it.idlShift : 1;
+                    const dl =
+                      site.otherSupport?.dlMode === 'total'
+                        ? Number(it.dl) || 0
+                        : (Number(it.dl) || 0) * shift;
+                    return {
+                      ...it,
+                      shift,
+                      idlShift,
+                      dl,
+                    };
+                  })
                 : undefined,
             },
           };

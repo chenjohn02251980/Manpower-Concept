@@ -103,6 +103,32 @@ const CircularMetricGauge: React.FC<CircularMetricGaugeProps> = ({
   );
 };
 
+function getGaugeStatusColors(rate: number): {
+  color: string;
+  trackColor: string;
+  gradientColors: [string, string];
+} {
+  if (rate <= 50) {
+    return {
+      color: '#ef4444',
+      trackColor: 'rgba(239, 68, 68, 0.22)',
+      gradientColors: ['#f87171', '#ef4444'],
+    };
+  }
+  if (rate <= 70) {
+    return {
+      color: '#facc15',
+      trackColor: 'rgba(250, 204, 21, 0.22)',
+      gradientColors: ['#fde047', '#eab308'],
+    };
+  }
+  return {
+    color: '#4edea3',
+    trackColor: 'rgba(78, 222, 163, 0.22)',
+    gradientColors: ['#4edea3', '#10b981'],
+  };
+}
+
 export const SummaryCards: React.FC<SummaryCardsProps> = ({
   metrics,
   apsDemandDL,
@@ -844,16 +870,21 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
 
                 <div className="text-right shrink-0 flex items-center justify-end">
                   <div className="flex items-baseline justify-end gap-1.5">
-                    <CircularMetricGauge
-                      value={budgetHitRateTotal}
-                      label="Total"
-                      color="#ffb86b"
-                      trackColor="rgba(254, 215, 170, 0.22)"
-                      gradientId="budgetHitRateGaugeGradient"
-                      gradientColors={['#ffb86b', '#f59e0b']}
-                      size={86}
-                      strokeWidth={7.5}
-                    />
+                    {(() => {
+                      const gaugeColors = getGaugeStatusColors(budgetHitRateTotal);
+                      return (
+                        <CircularMetricGauge
+                          value={budgetHitRateTotal}
+                          label="Total"
+                          color={gaugeColors.color}
+                          trackColor={gaugeColors.trackColor}
+                          gradientId="budgetHitRateGaugeGradient"
+                          gradientColors={gaugeColors.gradientColors}
+                          size={86}
+                          strokeWidth={7.5}
+                        />
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1043,16 +1074,21 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({
 
                 <div className="text-right shrink-0 flex items-center justify-end">
                   <div className="flex items-baseline justify-end gap-1.5">
-                    <CircularMetricGauge
-                      value={utilizationRateTotal}
-                      label="Total"
-                      color={isUtilizationOver ? '#F59E0B' : '#4edea3'}
-                      trackColor={isUtilizationOver ? 'rgba(253, 230, 138, 0.22)' : 'rgba(167, 243, 208, 0.25)'}
-                      gradientId="manpowerUtilGaugeGradient"
-                      gradientColors={isUtilizationOver ? ['#fbbf24', '#f59e0b'] : ['#4edea3', '#10b981']}
-                      size={86}
-                      strokeWidth={7.5}
-                    />
+                    {(() => {
+                      const gaugeColors = getGaugeStatusColors(utilizationRateTotal);
+                      return (
+                        <CircularMetricGauge
+                          value={utilizationRateTotal}
+                          label="Total"
+                          color={gaugeColors.color}
+                          trackColor={gaugeColors.trackColor}
+                          gradientId="manpowerUtilGaugeGradient"
+                          gradientColors={gaugeColors.gradientColors}
+                          size={86}
+                          strokeWidth={7.5}
+                        />
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

@@ -37,6 +37,8 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
   tsIDL: number;
   whDL: number;
   whIDL: number;
+  engDL: number;
+  engIDL: number;
   otherDL: number;
   otherIDL: number;
   totalDL: number;
@@ -45,15 +47,20 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
   dlRatio: string;
 } {
   // 1. MANUFACTURING DL & IDL
-  // SMT Online + Offline
+  // SMT Online + Line Offline + Common DL
   const smtOnlineDL = (snapshot.smtLines || []).reduce((acc, l) => {
     const shiftCount = typeof l.shift === 'number' ? l.shift : 1;
     return acc + (l.onlineStdDL || 0) * shiftCount;
   }, 0);
-  const smtOfflineDL = snapshot.smtOfflineDL || 0;
+  const smtLineOfflineDL = (snapshot.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : lineShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const smtOfflineDL = (snapshot.smtOfflineDL || 0) + smtLineOfflineDL;
   const smtTotalDL = smtOnlineDL + smtOfflineDL;
 
-  // PCA Online + Offline
+  // PCA Online + Line Offline + Common DL
   const pcaOnlineDL = (snapshot.pcaLines || []).reduce((acc, l) => {
     const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
     const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
@@ -65,7 +72,15 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
       (l.packingStdDL || 0) * packShifts
     );
   }, 0);
-  const pcaOfflineDL = snapshot.pcaOfflineDL || 0;
+  const pcaLineOfflineDL = (snapshot.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const pcaOfflineDL = (snapshot.pcaOfflineDL || 0) + pcaLineOfflineDL;
   const pcaTotalDL = pcaOnlineDL + pcaOfflineDL;
 
   // Assembly Online (CPU組裝 + Rack組裝) + Offline
@@ -92,18 +107,60 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
     );
   }, 0);
   const assyOnlineDL = cpuAssyOnlineDL + rackAssyOnlineDL;
-  const assyOfflineDL = snapshot.assemblyOfflineDL || 0;
+  const calcAssyLineOffline = (lines?: CpuAssemblyLine[]) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+      return acc + (l.offlineDL || 0) * offShift;
+    }, 0);
+  const assyLineOfflineDL =
+    calcAssyLineOffline(snapshot.cpuAssemblyLines) + calcAssyLineOffline(snapshot.rackAssemblyLines);
+  const assyOfflineDL = (snapshot.assemblyOfflineDL || 0) + assyLineOfflineDL;
   const assyTotalDL = assyOnlineDL + assyOfflineDL;
 
+  const smtLineIdl = (snapshot.smtLines || []).reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const pcaLineIdl = (snapshot.pcaLines || []).reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+  const calcAssyLineIdl = (lines?: CpuAssemblyLine[]) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const assyLineIdl =
+    calcAssyLineIdl(snapshot.cpuAssemblyLines) + calcAssyLineIdl(snapshot.rackAssemblyLines);
+
   const mfgDL = smtTotalDL + pcaTotalDL + assyTotalDL;
-  const mfgIDL = (snapshot.smtIdl || 0) + (snapshot.pcaIdl || 0) + (snapshot.assemblyIdl || 0);
+  const mfgIDL =
+    (snapshot.smtIdl || 0) +
+    smtLineIdl +
+    (snapshot.pcaIdl || 0) +
+    pcaLineIdl +
+    (snapshot.assemblyIdl || 0) +
+    assyLineIdl;
 
   // 2. QUALITY CONTROL DL & IDL
   let qcDL: number;
   let qcIDL: number;
   if (snapshot.qualityControl?.items && snapshot.qualityControl.items.length > 0) {
     qcDL = snapshot.qualityControl.items.reduce(
-      (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+      (acc, it) => acc + (Number(it.dl) || 0),
       0
     );
     qcIDL = snapshot.qualityControl.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0);
@@ -117,10 +174,10 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
     qcIDL = pqcIDL + (snapshot.qualityControl?.oqcIndirectIDL || 0);
   }
 
-  // 3. TROUBLE SHOOTING DL & IDL
+  // 3. TROUBLE SHOOTING DL & IDL (item.dl stores Total DL directly)
   const tsDL = (snapshot.troubleShooting?.items && snapshot.troubleShooting.items.length > 0)
     ? snapshot.troubleShooting.items.reduce(
-        (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+        (acc, it) => acc + (Number(it.dl) || 0),
         0
       )
     : (snapshot.troubleShooting?.dlEntry || 0);
@@ -131,7 +188,7 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
   // 4. WAREHOUSE DL & IDL
   const whDL = (snapshot.warehouse?.items && snapshot.warehouse.items.length > 0)
     ? snapshot.warehouse.items.reduce(
-        (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+        (acc, it) => acc + (Number(it.dl) || 0),
         0
       )
     : (snapshot.warehouse?.logisticsDL || 0);
@@ -139,10 +196,21 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
     ? snapshot.warehouse.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
     : (snapshot.warehouse?.adminIDL || 0);
 
-  // 5. OTHER SUPPORT DL & IDL
+  // 5. ENGINEERING DL & IDL
+  const engDL = (snapshot.engineering?.items && snapshot.engineering.items.length > 0)
+    ? snapshot.engineering.items.reduce(
+        (acc, it) => acc + (Number(it.dl) || 0),
+        0
+      )
+    : (snapshot.engineering?.dlEntry || 0);
+  const engIDL = (snapshot.engineering?.items && snapshot.engineering.items.length > 0)
+    ? snapshot.engineering.items.reduce((acc, it) => acc + (Number(it.idl) || 0), 0)
+    : (snapshot.engineering?.idlEntry || 0);
+
+  // 6. OTHER SUPPORT DL & IDL
   const otherDL = (snapshot.otherSupport?.items && snapshot.otherSupport.items.length > 0)
     ? snapshot.otherSupport.items.reduce(
-        (acc, it) => acc + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+        (acc, it) => acc + (Number(it.dl) || 0),
         0
       )
     : (snapshot.otherSupport?.dl || 0);
@@ -151,8 +219,8 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
     : (snapshot.otherSupport?.generalIDL || 0);
 
   // Grand Totals
-  const totalDL = mfgDL + qcDL + tsDL + whDL + otherDL;
-  const totalIDL = mfgIDL + qcIDL + tsIDL + whIDL + otherIDL;
+  const totalDL = mfgDL + qcDL + tsDL + whDL + engDL + otherDL;
+  const totalIDL = mfgIDL + qcIDL + tsIDL + whIDL + engIDL + otherIDL;
   const totalHeadcount = totalDL + totalIDL;
   const ratioVal = totalIDL > 0 ? (totalDL / totalIDL).toFixed(1) : '0.0';
   const dlRatio = `${ratioVal} : 1`;
@@ -166,6 +234,8 @@ export function computeDepartmentTotalsFromSnapshot(snapshot: MonthDepartmentSna
     tsIDL,
     whDL,
     whIDL,
+    engDL,
+    engIDL,
     otherDL,
     otherIDL,
     totalDL,
@@ -208,6 +278,13 @@ export function extractSiteSnapshot(site: SiteData): MonthDepartmentSnapshot {
       ...site.warehouse,
       items: site.warehouse?.items ? JSON.parse(JSON.stringify(site.warehouse.items)) : undefined,
     },
+    engineering: {
+      costCenter: site.engineering?.costCenter ?? 'DEPT-ENG-7601',
+      dlEntry: site.engineering?.dlEntry ?? 0,
+      idlEntry: site.engineering?.idlEntry ?? 0,
+      ...(site.engineering || {}),
+      items: site.engineering?.items ? JSON.parse(JSON.stringify(site.engineering.items)) : undefined,
+    },
     otherSupport: {
       ...site.otherSupport,
       items: site.otherSupport?.items ? JSON.parse(JSON.stringify(site.otherSupport.items)) : undefined,
@@ -222,6 +299,8 @@ function scaleSnapshot(base: MonthDepartmentSnapshot, factorDL: number, factorID
   const scaledSmtLines: SmtLine[] = (base.smtLines || []).map((l) => ({
     ...l,
     onlineStdDL: Math.max(1, Math.round((l.onlineStdDL || 1) * factorDL)),
+    offlineDL: l.offlineDL !== undefined ? Math.round((l.offlineDL || 0) * factorDL) : undefined,
+    idl: l.idl !== undefined ? Math.round((l.idl || 0) * factorIDL) : undefined,
   }));
 
   const scaledPcaLines: PcaLine[] = (base.pcaLines || []).map((l) => ({
@@ -229,6 +308,8 @@ function scaleSnapshot(base: MonthDepartmentSnapshot, factorDL: number, factorID
     faStdDL: Math.max(1, Math.round((l.faStdDL || 1) * factorDL)),
     testStdDL: Math.max(1, Math.round((l.testStdDL || 1) * factorDL)),
     packingStdDL: Math.max(1, Math.round((l.packingStdDL || 1) * factorDL)),
+    offlineDL: l.offlineDL !== undefined ? Math.round((l.offlineDL || 0) * factorDL) : undefined,
+    idl: l.idl !== undefined ? Math.round((l.idl || 0) * factorIDL) : undefined,
   }));
 
   const scaledCpuLines: CpuAssemblyLine[] = (base.cpuAssemblyLines || []).map((l) => ({
@@ -236,6 +317,8 @@ function scaleSnapshot(base: MonthDepartmentSnapshot, factorDL: number, factorID
     assyDL: Math.max(1, Math.round((l.assyDL || 1) * factorDL)),
     testDL: Math.max(1, Math.round((l.testDL || 1) * factorDL)),
     packDL: Math.max(1, Math.round((l.packDL || 1) * factorDL)),
+    offlineDL: l.offlineDL !== undefined ? Math.round((l.offlineDL || 0) * factorDL) : undefined,
+    idl: l.idl !== undefined ? Math.round((l.idl || 0) * factorIDL) : undefined,
   }));
 
   const scaledRackLines: CpuAssemblyLine[] = (base.rackAssemblyLines || []).map((l) => ({
@@ -243,6 +326,8 @@ function scaleSnapshot(base: MonthDepartmentSnapshot, factorDL: number, factorID
     assyDL: Math.max(1, Math.round((l.assyDL || 1) * factorDL)),
     testDL: Math.max(1, Math.round((l.testDL || 1) * factorDL)),
     packDL: Math.max(1, Math.round((l.packDL || 1) * factorDL)),
+    offlineDL: l.offlineDL !== undefined ? Math.round((l.offlineDL || 0) * factorDL) : undefined,
+    idl: l.idl !== undefined ? Math.round((l.idl || 0) * factorIDL) : undefined,
   }));
 
   return {
@@ -300,6 +385,19 @@ function scaleSnapshot(base: MonthDepartmentSnapshot, factorDL: number, factorID
       adminIDL: Math.round((base.warehouse?.adminIDL || 0) * factorIDL),
       items: base.warehouse?.items
         ? base.warehouse.items.map((it) => ({
+            ...it,
+            dl: Math.max(0, Math.round((it.dl || 0) * factorDL)),
+            idl: Math.max(0, Math.round((it.idl || 0) * factorIDL)),
+          }))
+        : undefined,
+    },
+    engineering: {
+      costCenter: base.engineering?.costCenter ?? 'DEPT-ENG-7601',
+      ...base.engineering,
+      dlEntry: Math.round((base.engineering?.dlEntry || 0) * factorDL),
+      idlEntry: Math.round((base.engineering?.idlEntry || 0) * factorIDL),
+      items: base.engineering?.items
+        ? base.engineering.items.map((it) => ({
             ...it,
             dl: Math.max(0, Math.round((it.dl || 0) * factorDL)),
             idl: Math.max(0, Math.round((it.idl || 0) * factorIDL)),
@@ -405,6 +503,12 @@ export function applyMonthSnapshotToSite(site: SiteData, month: number): SiteDat
       ...s.warehouse,
       items: s.warehouse?.items ? JSON.parse(JSON.stringify(s.warehouse.items)) : undefined,
     },
+    engineering: s.engineering
+      ? {
+          ...s.engineering,
+          items: s.engineering.items ? JSON.parse(JSON.stringify(s.engineering.items)) : undefined,
+        }
+      : site.engineering,
     otherSupport: {
       ...s.otherSupport,
       items: s.otherSupport?.items ? JSON.parse(JSON.stringify(s.otherSupport.items)) : undefined,
@@ -471,6 +575,12 @@ export function updateSiteMonthData(
         ...updatedSnapshot.warehouse,
         items: updatedSnapshot.warehouse?.items ? JSON.parse(JSON.stringify(updatedSnapshot.warehouse.items)) : undefined,
       },
+      engineering: updatedSnapshot.engineering
+        ? {
+            ...updatedSnapshot.engineering,
+            items: updatedSnapshot.engineering.items ? JSON.parse(JSON.stringify(updatedSnapshot.engineering.items)) : undefined,
+          }
+        : updatedSite.engineering,
       otherSupport: {
         ...updatedSnapshot.otherSupport,
         items: updatedSnapshot.otherSupport?.items ? JSON.parse(JSON.stringify(updatedSnapshot.otherSupport.items)) : undefined,
@@ -487,7 +597,7 @@ export function updateSiteMonthData(
 export function directUpdateDepartmentManpower(
   site: SiteData,
   month: number,
-  dept: 'mfg' | 'qc' | 'ts' | 'wh' | 'other',
+  dept: 'mfg' | 'qc' | 'ts' | 'wh' | 'eng' | 'other',
   field: 'dl' | 'idl',
   value: number,
   currentSelectedMonth: number
@@ -511,20 +621,26 @@ export function directUpdateDepartmentManpower(
       }
       break;
     case 'qc':
+      snapshot.qualityControl.dlMode = 'total';
       if (field === 'dl') {
         snapshot.qualityControl.oqcStandardDL = num;
         if (snapshot.qualityControl.items && snapshot.qualityControl.items.length > 0) {
           const currentTotal = snapshot.qualityControl.items.reduce(
-            (s, it) => s + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+            (s, it) => s + (Number(it.dl) || 0),
             0
           );
           const diff = num - currentTotal;
-          const firstShift = typeof snapshot.qualityControl.items[0].shift === 'number' ? snapshot.qualityControl.items[0].shift : 1;
-          if (firstShift > 0) {
-            snapshot.qualityControl.items[0].dl = Math.max(0, Math.round((Number(snapshot.qualityControl.items[0].dl) || 0) + diff / firstShift));
+          if (diff >= 0) {
+            snapshot.qualityControl.items[0].dl = (Number(snapshot.qualityControl.items[0].dl) || 0) + diff;
           } else {
-            snapshot.qualityControl.items[0].shift = 1;
-            snapshot.qualityControl.items[0].dl = Math.max(0, num);
+            let remainingToDeduct = -diff;
+            for (const it of snapshot.qualityControl.items) {
+              if (remainingToDeduct <= 0) break;
+              const cur = Number(it.dl) || 0;
+              const deduct = Math.min(cur, remainingToDeduct);
+              it.dl = cur - deduct;
+              remainingToDeduct -= deduct;
+            }
           }
         }
       } else {
@@ -537,20 +653,26 @@ export function directUpdateDepartmentManpower(
       }
       break;
     case 'ts':
+      snapshot.troubleShooting.dlMode = 'total';
       if (field === 'dl') {
         snapshot.troubleShooting.dlEntry = num;
         if (snapshot.troubleShooting.items && snapshot.troubleShooting.items.length > 0) {
           const currentTotal = snapshot.troubleShooting.items.reduce(
-            (s, it) => s + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+            (s, it) => s + (Number(it.dl) || 0),
             0
           );
           const diff = num - currentTotal;
-          const firstShift = typeof snapshot.troubleShooting.items[0].shift === 'number' ? snapshot.troubleShooting.items[0].shift : 1;
-          if (firstShift > 0) {
-            snapshot.troubleShooting.items[0].dl = Math.max(0, Math.round((Number(snapshot.troubleShooting.items[0].dl) || 0) + diff / firstShift));
+          if (diff >= 0) {
+            snapshot.troubleShooting.items[0].dl = (Number(snapshot.troubleShooting.items[0].dl) || 0) + diff;
           } else {
-            snapshot.troubleShooting.items[0].shift = 1;
-            snapshot.troubleShooting.items[0].dl = Math.max(0, num);
+            let remainingToDeduct = -diff;
+            for (const it of snapshot.troubleShooting.items) {
+              if (remainingToDeduct <= 0) break;
+              const cur = Number(it.dl) || 0;
+              const deduct = Math.min(cur, remainingToDeduct);
+              it.dl = cur - deduct;
+              remainingToDeduct -= deduct;
+            }
           }
         }
       } else {
@@ -563,20 +685,26 @@ export function directUpdateDepartmentManpower(
       }
       break;
     case 'wh':
+      snapshot.warehouse.dlMode = 'total';
       if (field === 'dl') {
         snapshot.warehouse.logisticsDL = num;
         if (snapshot.warehouse.items && snapshot.warehouse.items.length > 0) {
           const currentTotal = snapshot.warehouse.items.reduce(
-            (s, it) => s + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+            (s, it) => s + (Number(it.dl) || 0),
             0
           );
           const diff = num - currentTotal;
-          const firstShift = typeof snapshot.warehouse.items[0].shift === 'number' ? snapshot.warehouse.items[0].shift : 1;
-          if (firstShift > 0) {
-            snapshot.warehouse.items[0].dl = Math.max(0, Math.round((Number(snapshot.warehouse.items[0].dl) || 0) + diff / firstShift));
+          if (diff >= 0) {
+            snapshot.warehouse.items[0].dl = (Number(snapshot.warehouse.items[0].dl) || 0) + diff;
           } else {
-            snapshot.warehouse.items[0].shift = 1;
-            snapshot.warehouse.items[0].dl = Math.max(0, num);
+            let remainingToDeduct = -diff;
+            for (const it of snapshot.warehouse.items) {
+              if (remainingToDeduct <= 0) break;
+              const cur = Number(it.dl) || 0;
+              const deduct = Math.min(cur, remainingToDeduct);
+              it.dl = cur - deduct;
+              remainingToDeduct -= deduct;
+            }
           }
         }
       } else {
@@ -588,21 +716,62 @@ export function directUpdateDepartmentManpower(
         }
       }
       break;
+    case 'eng':
+      if (!snapshot.engineering) {
+        snapshot.engineering = { costCenter: 'DEPT-ENG-7601', dlEntry: 0, idlEntry: 0 };
+      }
+      snapshot.engineering.dlMode = 'total';
+      if (field === 'dl') {
+        snapshot.engineering.dlEntry = num;
+        if (snapshot.engineering.items && snapshot.engineering.items.length > 0) {
+          const currentTotal = snapshot.engineering.items.reduce(
+            (s, it) => s + (Number(it.dl) || 0),
+            0
+          );
+          const diff = num - currentTotal;
+          if (diff >= 0) {
+            snapshot.engineering.items[0].dl = (Number(snapshot.engineering.items[0].dl) || 0) + diff;
+          } else {
+            let remainingToDeduct = -diff;
+            for (const it of snapshot.engineering.items) {
+              if (remainingToDeduct <= 0) break;
+              const cur = Number(it.dl) || 0;
+              const deduct = Math.min(cur, remainingToDeduct);
+              it.dl = cur - deduct;
+              remainingToDeduct -= deduct;
+            }
+          }
+        }
+      } else {
+        snapshot.engineering.idlEntry = num;
+        if (snapshot.engineering.items && snapshot.engineering.items.length > 0) {
+          const currentTotal = snapshot.engineering.items.reduce((s, it) => s + (Number(it.idl) || 0), 0);
+          const diff = num - currentTotal;
+          snapshot.engineering.items[0].idl = Math.max(0, (Number(snapshot.engineering.items[0].idl) || 0) + diff);
+        }
+      }
+      break;
     case 'other':
+      snapshot.otherSupport.dlMode = 'total';
       if (field === 'dl') {
         snapshot.otherSupport.dl = num;
         if (snapshot.otherSupport.items && snapshot.otherSupport.items.length > 0) {
           const currentTotal = snapshot.otherSupport.items.reduce(
-            (s, it) => s + (Number(it.dl) || 0) * (typeof it.shift === 'number' ? it.shift : 1),
+            (s, it) => s + (Number(it.dl) || 0),
             0
           );
           const diff = num - currentTotal;
-          const firstShift = typeof snapshot.otherSupport.items[0].shift === 'number' ? snapshot.otherSupport.items[0].shift : 1;
-          if (firstShift > 0) {
-            snapshot.otherSupport.items[0].dl = Math.max(0, Math.round((Number(snapshot.otherSupport.items[0].dl) || 0) + diff / firstShift));
+          if (diff >= 0) {
+            snapshot.otherSupport.items[0].dl = (Number(snapshot.otherSupport.items[0].dl) || 0) + diff;
           } else {
-            snapshot.otherSupport.items[0].shift = 1;
-            snapshot.otherSupport.items[0].dl = Math.max(0, num);
+            let remainingToDeduct = -diff;
+            for (const it of snapshot.otherSupport.items) {
+              if (remainingToDeduct <= 0) break;
+              const cur = Number(it.dl) || 0;
+              const deduct = Math.min(cur, remainingToDeduct);
+              it.dl = cur - deduct;
+              remainingToDeduct -= deduct;
+            }
           }
         }
       } else if (field === 'idl') {

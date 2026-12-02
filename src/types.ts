@@ -12,7 +12,10 @@ export interface SmtLine {
   shift: ShiftNumber;
   category: SubCategory;
   onlineStdDL: number;
-  offlineDL?: number; // legacy optional
+  offlineDL?: number; // Offline STD DL / Shift for this line
+  offlineShift?: ShiftNumber; // Shift count (0..4) for line Offline DL
+  idl?: number; // SMT STD IDL / Shift for this line
+  idlShift?: ShiftNumber; // Shift count (0..4) for line SMT IDL
 }
 
 export interface PcaLine {
@@ -26,7 +29,10 @@ export interface PcaLine {
   testShift: ShiftNumber;
   packingStdDL: number;
   packingShift: ShiftNumber;
-  offlineDL?: number; // legacy optional
+  offlineDL?: number; // Offline STD DL / Shift for this line
+  offlineShift?: ShiftNumber; // Shift count (0..4) for line Offline DL
+  idl?: number; // PCA STD IDL / Shift for this line
+  idlShift?: ShiftNumber; // Shift count (0..4) for line PCA IDL
 }
 
 export interface CpuAssemblyLine {
@@ -39,7 +45,10 @@ export interface CpuAssemblyLine {
   testShift: ShiftNumber;
   packDL: number;
   packShift: ShiftNumber;
-  offlineDL?: number; // legacy optional
+  offlineDL?: number; // Offline STD DL / Shift for this line
+  offlineShift?: ShiftNumber; // Shift count (0..4) for line Offline DL
+  idl?: number; // ASSY STD IDL / Shift for this line
+  idlShift?: ShiftNumber; // Shift count (0..4) for line ASSY IDL
 }
 
 export type AssemblyLine = CpuAssemblyLine;
@@ -49,8 +58,9 @@ export interface QualityControlItem {
   id: string;
   name: string;
   shift?: ShiftNumber;
-  dl: number;
-  idl: number;
+  dl: number; // Total DL for this station (Avg/Shift = dl / shift)
+  idlShift?: ShiftNumber;
+  idl: number; // Total IDL for this station (Avg/Shift = idl / idlShift)
 }
 
 export interface QualityControlData {
@@ -65,6 +75,7 @@ export interface QualityControlData {
   oqcIndirectIDL: number;
   oqcDL?: number;
   oqcIDL?: number;
+  dlMode?: 'total';
   items?: QualityControlItem[];
 }
 
@@ -72,29 +83,50 @@ export interface TroubleshootingItem {
   id: string;
   name: string;
   shift?: ShiftNumber;
-  dl: number;
-  idl: number;
+  dl: number; // Total DL for this station (Avg/Shift = dl / shift)
+  idlShift?: ShiftNumber;
+  idl: number; // Total IDL for this station (Avg/Shift = idl / idlShift)
 }
 
 export interface TroubleShootingData {
   costCenter?: string | string[];
   dlEntry: number;
   idlEntry: number;
+  dlMode?: 'total';
   items?: TroubleshootingItem[];
+}
+
+export interface EngineeringItem {
+  id: string;
+  name: string;
+  shift?: ShiftNumber;
+  dl: number; // Total DL for this station (Avg/Shift = dl / shift)
+  idlShift?: ShiftNumber;
+  idl: number; // Total IDL for this station (Avg/Shift = idl / idlShift)
+}
+
+export interface EngineeringData {
+  costCenter?: string | string[];
+  dlEntry: number;
+  idlEntry: number;
+  dlMode?: 'total';
+  items?: EngineeringItem[];
 }
 
 export interface WarehouseItem {
   id: string;
   name: string;
   shift?: ShiftNumber;
-  dl: number;
-  idl: number;
+  dl: number; // Total DL for this station (Avg/Shift = dl / shift)
+  idlShift?: ShiftNumber;
+  idl: number; // Total IDL for this station (Avg/Shift = idl / idlShift)
 }
 
 export interface WarehouseData {
   costCenter?: string | string[];
   logisticsDL: number;
   adminIDL: number;
+  dlMode?: 'total';
   items?: WarehouseItem[];
 }
 
@@ -102,8 +134,9 @@ export interface OtherSupportItem {
   id: string;
   name: string;
   shift?: ShiftNumber;
-  dl: number;
-  idl: number;
+  dl: number; // Total DL for this station (Avg/Shift = dl / shift)
+  idlShift?: ShiftNumber;
+  idl: number; // Total IDL for this station (Avg/Shift = idl / idlShift)
 }
 
 export interface OtherSupportData {
@@ -111,6 +144,7 @@ export interface OtherSupportData {
   dl?: number;
   generalIDL: number;
   dlNA?: string;
+  dlMode?: 'total';
   items?: OtherSupportItem[];
 }
 
@@ -134,13 +168,14 @@ export interface MonthDepartmentSnapshot {
   qualityControl: QualityControlData;
   troubleShooting: TroubleShootingData;
   warehouse: WarehouseData;
+  engineering?: EngineeringData;
   otherSupport: OtherSupportData;
 }
 
 export interface MonthDepartmentManpower {
   month: number;
   monthName: string;
-  // 5 Major Departments DL & IDL
+  // Major Departments DL & IDL
   mfgDL: number;
   mfgIDL: number;
   qcDL: number;
@@ -149,6 +184,8 @@ export interface MonthDepartmentManpower {
   tsIDL: number;
   whDL: number;
   whIDL: number;
+  engDL?: number;
+  engIDL?: number;
   otherDL: number;
   otherIDL: number;
   // Totals
@@ -209,6 +246,7 @@ export interface SiteData {
   qualityControl: QualityControlData;
   troubleShooting: TroubleShootingData;
   warehouse: WarehouseData;
+  engineering?: EngineeringData;
   otherSupport: OtherSupportData;
   // Monthly Maintenance Data for 5 Major Departments (1 ~ 12 months)
   monthlyDepartmentData?: Record<number, MonthDepartmentManpower>;
@@ -273,6 +311,7 @@ export interface MonthlyApsPlan {
   qcDL?: number;
   tsDL?: number;
   whDL?: number;
+  engDL?: number;
   otherSupportDL?: number;
   scheduleStats?: {
     smtActiveDays: number;
@@ -292,7 +331,7 @@ export interface MonthlyApsPlan {
 
 export interface CostCenterPayrollWeekly {
   department: string;
-  processType: 'SMT' | 'PCA' | 'System Assembly' | 'Quality' | 'Troubleshooting' | 'Warehouse' | 'Other Support';
+  processType: 'SMT' | 'PCA' | 'System Assembly' | 'Quality' | 'Troubleshooting' | 'Warehouse' | 'Engineering' | 'Other Support';
   costCenters: string[];
   deptCodes?: string[];
   budgetDL?: number;

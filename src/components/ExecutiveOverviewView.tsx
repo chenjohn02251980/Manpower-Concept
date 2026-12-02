@@ -550,10 +550,23 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   // Process IDL figures from snapshot (or site configuration fallback)
   const smtIDL = snap?.smtIdl ?? currentSite.smtIdl ?? 0;
   const pcaIDL = snap?.pcaIdl ?? currentSite.pcaIdl ?? 0;
-  const sysIDL = snap?.assemblyIdl ?? currentSite.assemblyIdl ?? 0;
+  const calcAssySnapLineIdl = (lines?: typeof currentSite.cpuAssemblyLines) =>
+    (lines || []).reduce((acc, l) => {
+      const assyShifts = typeof l.assyShift === 'number' ? l.assyShift : 1;
+      const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+      const packShifts = typeof l.packShift === 'number' ? l.packShift : 1;
+      const fallbackShift = Math.max(assyShifts, testShifts, packShifts);
+      const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+      return acc + (l.idl || 0) * idlShift;
+    }, 0);
+  const sysIDL =
+    (snap?.assemblyIdl ?? currentSite.assemblyIdl ?? 0) +
+    calcAssySnapLineIdl(snap?.cpuAssemblyLines ?? currentSite.cpuAssemblyLines) +
+    calcAssySnapLineIdl(snap?.rackAssemblyLines ?? currentSite.rackAssemblyLines);
   const qcIDL = currentMonthDept.qcIDL ?? ((snap?.qualityControl?.pqcIDL ?? 0) + (snap?.qualityControl?.oqcIndirectIDL ?? 0));
   const tsIDL = currentMonthDept.tsIDL ?? (snap?.troubleShooting?.idlEntry ?? 0);
   const whIDL = currentMonthDept.whIDL ?? (snap?.warehouse?.adminIDL ?? 0);
+  const engIDL = currentMonthDept.engIDL ?? (snap?.engineering?.idlEntry ?? 0);
 
   // Department Code HR rows
   const smtRow = costCenterData.find((r) => r.processType === 'SMT');
@@ -562,11 +575,13 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcRow = costCenterData.find((r) => r.processType === 'Quality');
   const tsRow = costCenterData.find((r) => r.processType === 'Troubleshooting');
   const whRow = costCenterData.find((r) => r.processType === 'Warehouse');
+  const engRow = costCenterData.find((r) => r.processType === 'Engineering');
 
   // Fallback Department Codes for processes
   const qcCostCenters = Array.from(new Set(parseCostCenters(currentSite.qualityControl?.costCenter || currentSite.qualityControl?.oqcCostCenter)));
   const tsCostCenters = parseCostCenters(currentSite.troubleShooting?.costCenter || 'DEPT-TS-7301');
   const whCostCenters = parseCostCenters(currentSite.warehouse?.costCenter || 'DEPT-WH-7401');
+  const engCostCenters = parseCostCenters(currentSite.engineering?.costCenter || 'DEPT-ENG-7601');
 
   // Process DL demands
   const smtDL = smtRow?.apsDemandDL || 0;
@@ -575,6 +590,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcDL = qcRow?.apsDemandDL ?? currentMonthDept.qcDL;
   const tsDL = tsRow?.apsDemandDL ?? currentMonthDept.tsDL;
   const whDL = whRow?.apsDemandDL ?? currentMonthDept.whDL;
+  const engDL = engRow?.apsDemandDL ?? (currentMonthDept.engDL ?? 0);
 
   // Total APS Demands (DL + IDL)
   const smtApsTotal = smtDL + smtIDL;
@@ -583,6 +599,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcApsTotal = qcDL + qcIDL;
   const tsApsTotal = tsDL + tsIDL;
   const whApsTotal = whDL + whIDL;
+  const engApsTotal = engDL + engIDL;
 
   // HR Actuals DL & IDL
   const smtHrDL = smtRow?.monthEndDL || 0;
@@ -591,6 +608,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcHrDL = qcRow?.monthEndDL ?? currentMonthDept.qcDL;
   const tsHrDL = tsRow?.monthEndDL ?? currentMonthDept.tsDL;
   const whHrDL = whRow?.monthEndDL ?? currentMonthDept.whDL;
+  const engHrDL = engRow?.monthEndDL ?? (currentMonthDept.engDL ?? 0);
 
   // Total HR Actuals (DL + IDL from HR Database Department Code filter)
   const smtHrIDL = smtRow?.monthEndIDL ?? smtIDL;
@@ -599,6 +617,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcHrIDL = qcRow?.monthEndIDL ?? qcIDL;
   const tsHrIDL = tsRow?.monthEndIDL ?? tsIDL;
   const whHrIDL = whRow?.monthEndIDL ?? whIDL;
+  const engHrIDL = engRow?.monthEndIDL ?? engIDL;
 
   const smtHrTotal = smtHrDL + smtHrIDL;
   const pcaHrTotal = pcaHrDL + pcaHrIDL;
@@ -606,6 +625,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcHrTotal = qcHrDL + qcHrIDL;
   const tsHrTotal = tsHrDL + tsHrIDL;
   const whHrTotal = whHrDL + whHrIDL;
+  const engHrTotal = engHrDL + engHrIDL;
 
   // Budget Total Allocation (Directly from HR Database Department Code filter)
   const budgetSmtTotal = smtRow?.budgetTotal ?? 0;
@@ -614,6 +634,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const budgetQcTotal = qcRow?.budgetTotal ?? 0;
   const budgetTsTotal = tsRow?.budgetTotal ?? 0;
   const budgetWhTotal = whRow?.budgetTotal ?? 0;
+  const budgetEngTotal = engRow?.budgetTotal ?? 0;
 
   // DL Budget breakdowns
   const budgetSmtDL = smtRow?.budgetDL ?? 0;
@@ -622,6 +643,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const budgetQcDL = qcRow?.budgetDL ?? 0;
   const budgetTsDL = tsRow?.budgetDL ?? 0;
   const budgetWhDL = whRow?.budgetDL ?? 0;
+  const budgetEngDL = engRow?.budgetDL ?? 0;
   void selectedMonthBudget;
 
   // Compute diagnosis for each detailed process
@@ -631,6 +653,7 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
   const qcDiag = analyzeCostCenterVariance(budgetQcTotal, qcApsTotal, qcHrTotal, 'Quality Control');
   const tsDiag = analyzeCostCenterVariance(budgetTsTotal, tsApsTotal, tsHrTotal, 'Trouble Shooting');
   const whDiag = analyzeCostCenterVariance(budgetWhTotal, whApsTotal, whHrTotal, 'Warehouse Logistics');
+  const engDiag = analyzeCostCenterVariance(budgetEngTotal, engApsTotal, engHrTotal, 'Engineering');
 
   // Detailed Process Breakdown (DL + IDL)
   const detailedProcessVarianceData = [
@@ -765,6 +788,28 @@ export const ExecutiveOverviewView: React.FC<ExecutiveOverviewViewProps> = ({
       monthLabel,
       actionPlan: whDiag.analysisSummary,
       diagnosis: whDiag,
+    },
+    {
+      id: 'eng_p',
+      name: 'Engineering',
+      fullName: 'Engineering - Process, Equipment & Test Automation',
+      costCenters: engRow?.costCenters || engCostCenters,
+      yearlyBudget: budgetEngTotal,
+      budgetDL: budgetEngDL,
+      budgetIDL: Math.max(0, budgetEngTotal - budgetEngDL),
+      apsDemand: engApsTotal,
+      apsDL: engDL,
+      apsIDL: engIDL,
+      hrActual: engHrTotal,
+      hrDL: engHrDL,
+      hrIDL: engIDL,
+      varianceDL: engRow?.varianceDL || 0,
+      varianceTotal: engHrTotal - engApsTotal,
+      budgetGap: engApsTotal - budgetEngTotal,
+      hitRate: budgetEngTotal > 0 ? Math.round((engApsTotal / budgetEngTotal) * 100) : 0,
+      monthLabel,
+      actionPlan: engDiag.analysisSummary,
+      diagnosis: engDiag,
     },
   ];
 
