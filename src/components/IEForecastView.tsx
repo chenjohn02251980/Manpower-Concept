@@ -1092,9 +1092,46 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
     });
   };
 
-  // Filtered lists
+  // Filtered lists & category subtotals
   const filteredSmtLines = (site.smtLines || []).filter((l) => l.category === smtCategoryFilter);
+  const filteredSmtOnlineDL = filteredSmtLines.reduce((acc, l) => {
+    const shiftCount = typeof l.shift === 'number' ? l.shift : 1;
+    return acc + (l.onlineStdDL || 0) * shiftCount;
+  }, 0);
+  const filteredSmtLineOfflineDL = filteredSmtLines.reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : lineShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const filteredSmtLineIDL = filteredSmtLines.reduce((acc, l) => {
+    const lineShift = typeof l.shift === 'number' ? l.shift : 1;
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : lineShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
+
   const filteredPcaLines = (site.pcaLines || []).filter((l) => l.category === pcaCategoryFilter);
+  const filteredPcaOnlineDL = filteredPcaLines.reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    return acc + (l.faStdDL || 0) * faShifts + (l.testStdDL || 0) * testShifts + (l.packingStdDL || 0) * packShifts;
+  }, 0);
+  const filteredPcaLineOfflineDL = filteredPcaLines.reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const offShift = typeof l.offlineShift === 'number' ? l.offlineShift : fallbackShift;
+    return acc + (l.offlineDL || 0) * offShift;
+  }, 0);
+  const filteredPcaLineIDL = filteredPcaLines.reduce((acc, l) => {
+    const faShifts = typeof l.faShift === 'number' ? l.faShift : 1;
+    const testShifts = typeof l.testShift === 'number' ? l.testShift : 1;
+    const packShifts = typeof l.packingShift === 'number' ? l.packingShift : 1;
+    const fallbackShift = Math.max(faShifts, testShifts, packShifts);
+    const idlShift = typeof l.idlShift === 'number' ? l.idlShift : fallbackShift;
+    return acc + (l.idl || 0) * idlShift;
+  }, 0);
 
   return (
     <div className="space-y-6 pb-8">
@@ -1617,22 +1654,24 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   </button>
                 </div>
 
-                <div className="text-xs font-['JetBrains_Mono'] text-[#d7c3b2]/70">
-                  Showing {filteredSmtLines.length} SMT Lines in {smtCategoryFilter} category
+                <div className="flex items-center gap-3">
+                  <span className="font-['JetBrains_Mono'] text-[11px] font-bold px-2 py-0.5 rounded bg-[#ffb86b]/15 text-[#ffb86b] border border-[#ffb86b]/30">
+                    {filteredSmtLines.length} Lines • Online: {filteredSmtOnlineDL} DL • Offline: {filteredSmtLineOfflineDL} DL • IDL: {filteredSmtLineIDL} IDL
+                  </span>
+                  <span className="hidden md:inline text-[11px] font-['JetBrains_Mono'] text-[#d7c3b2]/60">
+                    Showing {filteredSmtLines.length} SMT Lines in {smtCategoryFilter} category
+                  </span>
                 </div>
               </div>
 
               {/* SMT Table */}
-              <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+              <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                 <table className="w-full text-left font-['Inter'] text-xs">
-                  <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                  <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                     <tr>
                       <th className="p-3 border-b border-[#524437]/40">LINE NAME</th>
-                      <th className="p-3 border-b border-[#524437]/40 text-center w-36">
-                        SHIFTS
-                      </th>
-                      <th className="p-3 border-b border-[#524437]/40 text-right w-44">
-                        ONLINE STD DL / SHIFT
+                      <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
+                        ONLINE (DL × SHIFT)
                       </th>
                       <th className="p-3 border-b border-[#524437]/40 text-right w-40 text-[#ffb86b]">
                         TOTAL LINE ONLINE DL
@@ -1655,7 +1694,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   <tbody>
                     {filteredSmtLines.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-[#d7c3b2]/50 italic">
+                        <td colSpan={6} className="p-6 text-center text-[#d7c3b2]/50 italic">
                           No SMT lines configured for {smtCategoryFilter} category. Click "ADD SMT LINE" to create.
                         </td>
                       </tr>
@@ -1688,41 +1727,41 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                                 }`}
                               />
                             </td>
-                            <td className="p-2.5 text-center">
-                              <select
-                                disabled={!hasEditPermission}
-                                value={shiftCount}
-                                onChange={(e) =>
-                                  handleUpdateSmtLine(line.id, 'shift', Number(e.target.value) as ShiftNumber)
-                                }
-                                className={`px-3 py-1.5 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none text-center ${
-                                  hasEditPermission
-                                    ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]'
-                                    : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
-                                }`}
-                                title={hasEditPermission ? "Select shifts" : `Read-Only: Only ${site.code} IE can change shifts`}
-                              >
-                                <option value={0}>0 Shifts (Offline)</option>
-                                <option value={1}>1 Shift</option>
-                                <option value={2}>2 Shifts</option>
-                                <option value={3}>3 Shifts</option>
-                                <option value={4}>4 Shifts</option>
-                              </select>
-                            </td>
-                            <td className="p-2.5 text-right">
-                              <input
-                                type="number"
-                                min="0"
-                                disabled={!hasEditPermission}
-                                value={line.onlineStdDL}
-                                onChange={(e) =>
-                                  handleUpdateSmtLine(line.id, 'onlineStdDL', Math.max(0, Number(e.target.value)))
-                                }
-                                className={`data-table-input text-right font-['JetBrains_Mono'] ${
-                                  hasEditPermission ? 'text-[#e5e1e6]' : 'text-[#d7c3b2]/60 cursor-not-allowed opacity-80'
-                                }`}
-                                title={hasEditPermission ? "Standard DL" : `Read-Only: Only ${site.code} IE can modify manpower`}
-                              />
+                            {/* Online: DL & Shift */}
+                            <td className="p-2.5">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  disabled={!hasEditPermission}
+                                  value={line.onlineStdDL}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(line.id, 'onlineStdDL', Math.max(0, Number(e.target.value)))
+                                  }
+                                  className={`w-14 px-2 py-1 rounded text-right text-xs font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission ? 'bg-[#201f23] border border-[#524437] text-[#e5e1e6] focus:border-[#ffb86b]' : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/60 cursor-not-allowed'
+                                  }`}
+                                  title={hasEditPermission ? "Online Standard DL per shift" : `Read-Only: Requires ${site.code} IE permission`}
+                                />
+                                <span className="text-[#d7c3b2]/60 text-[11px] font-['JetBrains_Mono']">×</span>
+                                <select
+                                  disabled={!hasEditPermission}
+                                  value={shiftCount}
+                                  onChange={(e) =>
+                                    handleUpdateSmtLine(line.id, 'shift', Number(e.target.value) as ShiftNumber)
+                                  }
+                                  className={`px-2 py-1 rounded text-xs font-bold font-['JetBrains_Mono'] focus:outline-none ${
+                                    hasEditPermission ? 'bg-[#201f23] border border-[#524437] text-[#ffb86b] focus:border-[#ffb86b]' : 'bg-[#17171a] border border-[#524437]/30 text-[#d7c3b2]/50 cursor-not-allowed'
+                                  }`}
+                                  title={hasEditPermission ? "Online Shift count (0 to 4)" : `Read-Only: Only ${site.code} IE can change shifts`}
+                                >
+                                  <option value={0}>0S</option>
+                                  <option value={1}>1S</option>
+                                  <option value={2}>2S</option>
+                                  <option value={3}>3S</option>
+                                  <option value={4}>4S</option>
+                                </select>
+                              </div>
                             </td>
                             <td className="p-2.5 text-right font-['JetBrains_Mono'] font-bold text-[#ffb86b] text-sm">
                               {lineTotal} DL
@@ -1862,6 +1901,25 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       })
                     )}
                   </tbody>
+                  {filteredSmtLines.length > 0 && (
+                    <tfoot className="sticky bottom-0 z-10 bg-[#18181c] border-t border-[#524437]/40 shadow-[0_-1px_0_0_rgba(82,68,55,0.4)] font-['JetBrains_Mono'] text-xs">
+                      <tr>
+                        <td colSpan={2} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
+                          SMT ({smtCategoryFilter}) Subtotal:
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#ffb86b] text-sm">
+                          {filteredSmtOnlineDL} DL
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#f59e0b] text-sm">
+                          {filteredSmtLineOfflineDL} DL
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#5de6ff] text-sm">
+                          {filteredSmtLineIDL} IDL
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
                 </>
@@ -2056,15 +2114,20 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   </button>
                 </div>
 
-                <div className="text-xs font-['JetBrains_Mono'] text-[#d7c3b2]/70">
-                  Each station (FA, Test, Packing) has independent Shift configuration
+                <div className="flex items-center gap-3">
+                  <span className="font-['JetBrains_Mono'] text-[11px] font-bold px-2 py-0.5 rounded bg-[#ffb86b]/15 text-[#ffb86b] border border-[#ffb86b]/30">
+                    {filteredPcaLines.length} Lines • Online: {filteredPcaOnlineDL} DL • Offline: {filteredPcaLineOfflineDL} DL • IDL: {filteredPcaLineIDL} IDL
+                  </span>
+                  <span className="hidden md:inline text-[11px] font-['JetBrains_Mono'] text-[#d7c3b2]/60">
+                    Each station (FA, Test, Packing) has independent Shift configuration
+                  </span>
                 </div>
               </div>
 
               {/* PCA Table with Station Shifts */}
-              <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+              <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                 <table className="w-full text-left font-['Inter'] text-xs">
-                  <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                  <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                     <tr>
                       <th className="p-3 border-b border-[#524437]/40 min-w-[140px]">LINE NAME</th>
                       <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
@@ -2389,6 +2452,25 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       })
                     )}
                   </tbody>
+                  {filteredPcaLines.length > 0 && (
+                    <tfoot className="sticky bottom-0 z-10 bg-[#18181c] border-t border-[#524437]/40 shadow-[0_-1px_0_0_rgba(82,68,55,0.4)] font-['JetBrains_Mono'] text-xs">
+                      <tr>
+                        <td colSpan={4} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
+                          PCA ({pcaCategoryFilter}) Subtotal:
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#ffb86b] text-sm">
+                          {filteredPcaOnlineDL} DL
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#f59e0b] text-sm">
+                          {filteredPcaLineOfflineDL} DL
+                        </td>
+                        <td className="p-2.5 text-right font-bold text-[#5de6ff] text-sm">
+                          {filteredPcaLineIDL} IDL
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
                 </>
@@ -2630,9 +2712,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 }`}
               >
                 {/* CPU Assembly Table */}
-                <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+                <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                   <table id="table-cpu-assembly" className="w-full text-left font-['Inter'] text-xs">
-                    <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                    <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                       <tr>
                         <th className="p-3 border-b border-[#524437]/40 min-w-[140px]">LINE NAME</th>
                         <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
@@ -2958,7 +3040,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       )}
                     </tbody>
                     {(site.cpuAssemblyLines || []).length > 0 && (
-                      <tfoot className="bg-[#18181c] border-t border-[#524437]/40 font-['JetBrains_Mono'] text-xs">
+                      <tfoot className="sticky bottom-0 z-10 bg-[#18181c] border-t border-[#524437]/40 shadow-[0_-1px_0_0_rgba(82,68,55,0.4)] font-['JetBrains_Mono'] text-xs">
                         <tr>
                           <td colSpan={4} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
                             CPU Assembly Subtotal:
@@ -2990,9 +3072,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                 }`}
               >
                 {/* Rack Assembly Table */}
-                <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+                <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                   <table id="table-rack-assembly" className="w-full text-left font-['Inter'] text-xs">
-                    <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                    <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                       <tr>
                         <th className="p-3 border-b border-[#524437]/40 min-w-[140px]">LINE NAME</th>
                         <th className="p-3 border-b border-[#524437]/40 text-center min-w-[170px]">
@@ -3318,7 +3400,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       )}
                     </tbody>
                     {(site.rackAssemblyLines || []).length > 0 && (
-                      <tfoot className="bg-[#18181c] border-t border-[#524437]/40 font-['JetBrains_Mono'] text-xs">
+                      <tfoot className="sticky bottom-0 z-10 bg-[#18181c] border-t border-[#524437]/40 shadow-[0_-1px_0_0_rgba(82,68,55,0.4)] font-['JetBrains_Mono'] text-xs">
                         <tr>
                           <td colSpan={4} className="p-2.5 text-right text-[#d7c3b2]/70 font-semibold">
                             Rack Assembly Subtotal:
@@ -3441,9 +3523,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
 
               {/* Quality Control Functions Table */}
               {qcOpen && (
-                <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+                <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                   <table className="w-full text-left font-['Inter'] text-xs">
-                    <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                    <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                       <tr>
                         <th className="p-3 border-b border-[#524437]/40">QUALITY CONTROL STATION / FUNCTION NAME</th>
                         <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
@@ -3608,7 +3690,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                       )}
                     </tbody>
                     {qcItems.length > 0 && (
-                      <tfoot className="bg-[#18181c] border-t border-[#524437]/50 font-['JetBrains_Mono'] text-xs font-semibold">
+                      <tfoot className="sticky bottom-0 z-10 bg-[#18181c] border-t border-[#524437]/50 shadow-[0_-1px_0_0_rgba(82,68,55,0.5)] font-['JetBrains_Mono'] text-xs font-semibold">
                         <tr>
                           <td className="p-3 text-[#d7c3b2]/80">
                             Quality Control Subtotal ({qcItems.length} Stations • {qcItems.filter((it) => (typeof it.shift === 'number' ? it.shift : 1) > 0).length} Active):
@@ -3770,9 +3852,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
 
                     {/* Trouble Shooting Functions Table */}
                     {tsOpen && (
-                      <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+                      <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
                         <table className="w-full text-left font-['Inter'] text-xs">
-                          <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                          <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                             <tr>
                               <th className="p-3 border-b border-[#524437]/40">TROUBLE SHOOTING FUNCTION / STATION NAME</th>
                               <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
@@ -3942,7 +4024,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                             )}
                           </tbody>
                           {/* Summary Footer */}
-                          <tfoot className="bg-[#17181c] border-t-2 border-[#524437]/60 font-['JetBrains_Mono'] text-xs font-bold">
+                          <tfoot className="sticky bottom-0 z-10 bg-[#17181c] border-t-2 border-[#524437]/60 shadow-[0_-1px_0_0_rgba(82,68,55,0.6)] font-['JetBrains_Mono'] text-xs font-bold">
                             <tr>
                               <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                                 <span className="material-symbols-outlined text-sm">summarize</span>
@@ -4063,9 +4145,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
 
           {/* Warehouse Functions Table */}
           {whOpen && (
-            <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+            <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
               <table className="w-full text-left font-['Inter'] text-xs">
-                <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                   <tr>
                     <th className="p-3 border-b border-[#524437]/40">WAREHOUSE FUNCTION / LINE NAME</th>
                     <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
@@ -4235,7 +4317,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   )}
                 </tbody>
                 {/* Summary Footer */}
-                <tfoot className="bg-[#17181c] border-t-2 border-[#524437]/60 font-['JetBrains_Mono'] text-xs font-bold">
+                <tfoot className="sticky bottom-0 z-10 bg-[#17181c] border-t-2 border-[#524437]/60 shadow-[0_-1px_0_0_rgba(82,68,55,0.6)] font-['JetBrains_Mono'] text-xs font-bold">
                   <tr>
                     <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">summarize</span>
@@ -4358,9 +4440,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
 
           {/* Engineering Functions Table */}
           {engOpen && (
-            <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+            <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
               <table className="w-full text-left font-['Inter'] text-xs">
-                <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                   <tr>
                     <th className="p-3 border-b border-[#524437]/40">ENGINEERING FUNCTION / STATION NAME</th>
                     <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
@@ -4530,7 +4612,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   )}
                 </tbody>
                 {/* Summary Footer */}
-                <tfoot className="bg-[#17181c] border-t-2 border-[#524437]/60 font-['JetBrains_Mono'] text-xs font-bold">
+                <tfoot className="sticky bottom-0 z-10 bg-[#17181c] border-t-2 border-[#524437]/60 shadow-[0_-1px_0_0_rgba(82,68,55,0.6)] font-['JetBrains_Mono'] text-xs font-bold">
                   <tr>
                     <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">summarize</span>
@@ -4651,9 +4733,9 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
 
           {/* Other Support Functions Table */}
           {otherSupportOpen && (
-            <div className="overflow-x-auto rounded-lg border border-[#524437]/40 bg-[#131316]">
+            <div className="overflow-auto max-h-[55vh] custom-scrollbar rounded-lg border border-[#524437]/40 bg-[#131316]">
               <table className="w-full text-left font-['Inter'] text-xs">
-                <thead className="bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px]">
+                <thead className="sticky top-0 z-10 bg-[#201f23] text-[#d7c3b2]/90 font-['JetBrains_Mono'] uppercase tracking-wider text-[11px] shadow-[0_1px_0_0_rgba(82,68,55,0.4)]">
                   <tr>
                     <th className="p-3 border-b border-[#524437]/40">OTHER SUPPORT FUNCTION / TEAM NAME</th>
                     <th className="p-3 border-b border-[#524437]/40 text-center min-w-[270px] text-[#ffb86b]">
@@ -4823,7 +4905,7 @@ export const IEForecastView: React.FC<IEForecastViewProps> = ({
                   )}
                 </tbody>
                 {/* Summary Footer */}
-                <tfoot className="bg-[#17181c] border-t-2 border-[#524437]/60 font-['JetBrains_Mono'] text-xs font-bold">
+                <tfoot className="sticky bottom-0 z-10 bg-[#17181c] border-t-2 border-[#524437]/60 shadow-[0_-1px_0_0_rgba(82,68,55,0.6)] font-['JetBrains_Mono'] text-xs font-bold">
                   <tr>
                     <td className="p-3 text-[#ffb86b] flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm">summarize</span>
